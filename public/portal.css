@@ -125,7 +125,7 @@ footer{background:var(--ink);color:#e2e8f0}footer strong{color:white}
 .campus-frames{position:relative;width:100%;aspect-ratio:550/466;background:#061426;overflow:hidden;border-radius:12px;isolation:isolate}
 .campus-frames .campus-frame{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;opacity:0;display:block;pointer-events:none}
 .campus-frames .frame-1{opacity:1}
-.campus-frames.playing .campus-frame:not(.frame-1){animation:campus-crossfade 1.15s cubic-bezier(.45,.05,.2,1) var(--frame-delay) both}
+.campus-frames.playing .campus-frame:not(.frame-1){animation:campus-crossfade 1.9s cubic-bezier(.45,.05,.2,1) var(--frame-delay) both}
 .campus-frames.still .frame-6{opacity:1;animation:none}
 @keyframes campus-crossfade{0%{opacity:0}100%{opacity:1}}
 .campus-intro figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;color:#e4e9f2;font-size:.78rem}
@@ -137,3 +137,15 @@ footer{background:var(--ink);color:#e2e8f0}footer strong{color:white}
 @media(max-width:900px){.campus-hero{padding:14px}}
 @media(max-width:620px){.campus-hero{padding:10px 16px 18px;max-height:none}.campus-intro figcaption{font-size:.75rem}.campus-editorial{padding:12px;gap:14px}.campus-editorial img{height:110px;max-width:53%}.campus-editorial figcaption{font-size:.9rem}}
 @media(prefers-reduced-motion:reduce){.campus-frames .campus-frame{animation:none!important;opacity:0!important}.campus-frames .frame-6{opacity:1!important}.campus-replay{display:none!important}}
+
+/* Calm editorial motion: no layout shifts, no logo cropping. */
+@media(prefers-reduced-motion:no-preference){
+#page>section:not(.hero),#page>.section-grid,#page>.table-wrap{animation:portal-enter .65s cubic-bezier(.22,1,.36,1) both}
+@keyframes portal-enter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+.pathway,.program-card,.card,.button,.map-node{transition:transform .4s cubic-bezier(.22,1,.36,1),box-shadow .4s ease,background-color .3s ease,border-color .3s ease}
+@media(hover:hover){.pathway:hover,.program-card:hover,.card:hover{transform:translateY(-3px)}}
+.campus-frames.playing .frame-6{animation-duration:2s}
+}
+.campus-frames{border-radius:16px}
+.campus-replay{min-height:44px}
+@media(prefers-reduced-motion:reduce){#page>section,#page>.section-grid,#page>.table-wrap{animation:none!important}.pathway,.program-card,.card,.button,.map-node{transition:none!important}}
