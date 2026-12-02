@@ -16,7 +16,7 @@ const env={DB,BUCKET,ADMIN_PASSWORD:password},mime={'.html':'text/html; charset=
 const staticCache=new Map(),catalogBody=Buffer.from(JSON.stringify(createRequire(import.meta.url)('./event-content.cjs'))),catalogGzip=gzipSync(catalogBody);
 const publicURL=process.env.PUBLIC_URL?new URL(process.env.PUBLIC_URL).origin:null;
 const server=http.createServer(async(req,res)=>{try{
- const origin=publicURL||'http://'+req.headers.host,url=new URL(req.url,origin),route=url.pathname;
+ const origin=(publicURL?new URL(publicURL).protocol:'http:')+'//'+req.headers.host,url=new URL(req.url,origin),route=url.pathname;
  res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','same-origin');
  if(route==='/api/content'&&req.method==='GET'){res.setHeader('content-type','application/json; charset=utf-8');res.setHeader('cache-control','public,max-age=300');const gzip=/\bgzip\b/.test(req.headers['accept-encoding']||'');if(gzip)res.setHeader('content-encoding','gzip');res.setHeader('vary','Accept-Encoding');return res.end(gzip?catalogGzip:catalogBody)}
  if(route==='/health'){const allowedOrigins=['https://kod-39.ru','https://www.kod-39.ru','https://aderpil21-source.github.io'];if(allowedOrigins.includes(req.headers.origin))res.setHeader('access-control-allow-origin',req.headers.origin);res.setHeader('vary','Origin');res.setHeader('cache-control','no-store');res.setHeader('content-type','application/json');return res.end(JSON.stringify({ok:true,storage:'sqlite'}))}
