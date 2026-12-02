@@ -1,0 +1,10 @@
+const fs=require('fs');const C=require('./event-content.cjs');
+const source=fs.readFileSync('cloud/worker.mjs','utf8').replace('/* CONTENT */ null',JSON.stringify(C));fs.mkdirSync('build',{recursive:true});fs.writeFileSync('build/engine.mjs',source);
+let app=fs.readFileSync('public/event/app.js','utf8');app=app.replace("const role=location.pathname.slice(1)","const role=location.pathname.split('/').pop().replace(/\\.html$/,'')");
+const start=app.indexOf('<label for="join-url">'),end=app.indexOf('<p>MP4 на экране',start);if(start>=0&&end>=0)app=app.slice(0,start)+'<p>Адрес входа: <a href="play.html" target="_blank">${esc(S.joinURL)}</a></p>'+app.slice(end);
+app=app.replace(' / 10</p>',' / ${C.scenes.length}</p>');
+app=app.replace("img.src='/event/join-qr.png?v='+S.session","img.src='/event/join-qr.svg?v='+S.session");
+fs.writeFileSync('public/event/app.js',app);
+const html=fs.readFileSync('public/event/index.html','utf8');for(const role of ['play','screen','admin'])fs.writeFileSync('public/'+role+'.html',html);
+fs.writeFileSync('public/catalog-embedded.js','window.KOD39_CATALOG='+fs.readFileSync('public/catalog.json','utf8')+';');
+console.log('Built site, 23-program catalogue and live event engine.');

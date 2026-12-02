@@ -1,0 +1,6 @@
+.env
+data/
+build/
+node_modules/
+*.tar.gz
+*.zip

@@ -1,0 +1,8 @@
+.git
+.env
+data
+node_modules
+build
+cloud/worker-built.mjs
+cloud/join-qr.png
+cloud/content.json
