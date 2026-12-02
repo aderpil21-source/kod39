@@ -84,3 +84,24 @@ footer{background:var(--ink);color:#e2e8f0}footer strong{color:white}
 @media(max-width:900px){.identity{flex:0 0 270px}.identity .identity-mark img{height:90px}}
 @media(max-width:620px){.identity{flex:0 1 234px}.identity .identity-mark img{height:78px}}
 @media(max-width:420px){.identity{flex:0 1 250px}.identity .identity-mark img{height:80px}}
+
+/* Branded photography must be displayed in full, never cropped to fill a card. */
+.feature,.location{align-items:center;grid-template-columns:repeat(2,minmax(0,1fr))}
+.feature>img,.location>img{display:block;width:100%;height:auto;min-height:0;max-height:none;object-fit:contain;object-position:center}
+.hero-picture{background:transparent;display:flex;flex-direction:column;justify-content:center;min-height:0;max-height:none}
+.hero-picture:before{display:none}
+.hero-picture>img{width:100%;height:auto;max-height:none;object-fit:contain;object-position:center}
+.hero-photo-caption{position:static;align-self:flex-end;margin:12px 20px 20px;background:transparent;padding:0}
+.map-node.campus-node:first-child{padding:0;overflow:hidden;background:var(--ink);justify-content:flex-start;min-width:0}
+.campus-node>img{display:block;width:100%;height:auto;min-height:0;max-height:none;object-fit:contain;object-position:center}
+.campus-node-copy{padding:20px;display:grid;gap:8px;margin-top:auto}
+.game-banner{align-items:center;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+.game-banner>img{display:block;width:100%;height:auto;min-height:0;max-height:none;object-fit:contain;object-position:center}
+.academy-brand,.identity-mark img,.brand-white{object-fit:contain}
+@media(max-width:620px){
+.feature,.location,.game-banner{grid-template-columns:minmax(0,1fr)}
+.feature>img,.location>img,.game-banner>img,.hero-picture>img{height:auto;min-height:0;max-height:none;object-fit:contain}
+.hero-picture{min-height:0;max-height:none}
+.hero-photo-caption{margin:8px 16px 16px}
+.campus-node-copy{padding:18px}
+}
