@@ -118,3 +118,22 @@ footer{background:var(--ink);color:#e2e8f0}footer strong{color:white}
 .local-metrics strong{font-size:clamp(1.7rem,3vw,2.4rem)}
 .interactive-panel .checklist label{display:flex;align-items:flex-start;gap:10px;font-weight:400}.interactive-panel .checklist label span{flex:1}
 @media(prefers-reduced-motion:no-preference){#page>section,#page>.section-grid,#page>.table-wrap{animation:portal-enter .3s ease-out both}@keyframes portal-enter{from{opacity:.55;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}.match-item{transition:transform .18s ease,background .18s ease}.match-item:hover{transform:translateY(-2px);background:#edebf2}}
+
+/* Slow architectural reveal. Every frame stays in its own natural aspect ratio. */
+.campus-hero{padding:18px 22px 18px 0;align-items:center;justify-content:center;min-width:0}
+.campus-intro{width:100%;margin:0;min-width:0}
+.campus-frames{position:relative;width:100%;aspect-ratio:550/466;background:#061426;overflow:hidden;border-radius:12px;isolation:isolate}
+.campus-frames .campus-frame{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;opacity:0;display:block;pointer-events:none}
+.campus-frames .frame-1{opacity:1}
+.campus-frames.playing .campus-frame:not(.frame-1){animation:campus-crossfade 1.15s cubic-bezier(.45,.05,.2,1) var(--frame-delay) both}
+.campus-frames.still .frame-6{opacity:1;animation:none}
+@keyframes campus-crossfade{0%{opacity:0}100%{opacity:1}}
+.campus-intro figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;color:#e4e9f2;font-size:.78rem}
+.campus-replay{font:inherit;color:#fff;background:transparent;border:1px solid #ffffff50;border-radius:99px;padding:8px 13px;cursor:pointer}
+.campus-replay[hidden]{display:none}
+.campus-editorial{display:flex;align-items:center;gap:22px;margin:20px 0 24px;padding:16px;background:#171f29;color:#fff;border-radius:16px;overflow:hidden}
+.campus-editorial img{display:block;width:auto;height:clamp(110px,17vw,190px);max-width:60%;object-fit:contain;flex-shrink:0;border-radius:7px}
+.campus-editorial figcaption{font-size:clamp(.95rem,1.5vw,1.3rem);line-height:1.45;font-weight:600;max-width:22ch}
+@media(max-width:900px){.campus-hero{padding:14px}}
+@media(max-width:620px){.campus-hero{padding:10px 16px 18px;max-height:none}.campus-intro figcaption{font-size:.75rem}.campus-editorial{padding:12px;gap:14px}.campus-editorial img{height:110px;max-width:53%}.campus-editorial figcaption{font-size:.9rem}}
+@media(prefers-reduced-motion:reduce){.campus-frames .campus-frame{animation:none!important;opacity:0!important}.campus-frames .frame-6{opacity:1!important}.campus-replay{display:none!important}}
