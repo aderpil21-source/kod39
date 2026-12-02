@@ -6,6 +6,7 @@ const call=async(route,data,cookie,admin=false)=>{const r=await fetch(origin+rou
 const cmd=(action,more={})=>call('/api/admin',{action,...more},undefined,true);
 try{
  await start();for(const route of ['/','/portal.js','/catalog.json','/play','/admin','/screen','/assets/logo-brandbook.svg','/event/join-qr.svg'])assert.equal((await fetch(origin+route)).status,200,route);
+ for(const site of ['https://kod-39.ru','https://www.kod-39.ru','https://aderpil21-source.github.io']){const health=await fetch(origin+'/health',{headers:{origin:site}});assert.equal(health.status,200);assert.equal(health.headers.get('access-control-allow-origin'),site);assert.equal((await health.json()).ok,true)}const foreignHealth=await fetch(origin+'/health',{headers:{origin:'https://other.invalid'}});assert.equal(foreignHealth.headers.get('access-control-allow-origin'),null);
  assert.equal((await call('/api/admin',{action:'ready'})).status,401);await cmd('ready');let state=(await cmd('open')).body;
  const votes=await Promise.all(Array.from({length:250},(_,i)=>call('/api/vote',{session:state.session,round:0,choice:i%3})));assert(votes.every(v=>v.status===200));assert.equal((await call('/api/state')).body.total,250);assert.equal((await call('/api/state')).body.counts,null);
  assert.equal((await call('/api/vote',{session:state.session,round:0,choice:2},votes[0].cookie)).status,409);
