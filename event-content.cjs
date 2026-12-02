@@ -37,13 +37,15 @@ module.exports.rounds[3].tags.push('38.03.04');
 
 module.exports.programCatalog=require('./public/catalog.json');
 
-// Each winning option has its own spoken reaction.
-module.exports.rounds.forEach((round, ri) => {
- round.reactionScenes = round.choices.map((choice, ci) => {
-  const id = 'reaction-' + (ri + 1) + '-' + (ci + 1), index = module.exports.scenes.length;
-  module.exports.scenes.push({id, number:index+1, title:'Кот · Раунд '+(ri+1)+' · Вариант '+(ci+1), dialogue:choice[2], file:'/media/'+id+'.mp4', kind:'reaction'});
-  return index;
- });
+// The cat reacts with an image and accessible text, without extra video slots.
+const reactionTitles=[
+ ['Сначала факты','Быстрый ответ','Правовая точность'],
+ ['Проверка до оплаты','Поэтапная поставка','Запасной вариант'],
+ ['Приоритеты под контролем','Ставка на развитие','Цена экономии'],
+ ['Тестируем технологии','Развиваем команды','Слушаем людей']
+];
+const reactionMoods=[['thoughtful','confident','cautious'],['thoughtful','confident','cautious'],['thoughtful','cautious','cautious'],['confident','thoughtful','confident']];
+module.exports.rounds.forEach((round,ri)=>{
+ round.reactionCards=round.choices.map((choice,ci)=>({title:reactionTitles[ri][ci],mood:reactionMoods[ri][ci],image:'/assets/cat-reaction-'+reactionMoods[ri][ci]+'.webp',body:choice[2]}));
 });
-module.exports.finaleScene = module.exports.scenes.length;
-module.exports.scenes.push({id:'game-finale', number:module.exports.scenes.length+1, title:'Кот · Финал игры', dialogue:'Вы прошли четыре ситуации и увидели задачи разных направлений. Теперь переходите на профессиональные площадки. Вам к нам!', file:'/media/game-finale.mp4', kind:'finale'});
+module.exports.finaleReaction={title:'Будущее — ваш выбор',mood:'celebrate',image:'/assets/cat-reaction-celebrate.webp',body:'Вы прошли четыре ситуации и увидели задачи разных направлений. Теперь переходите на профессиональные площадки. Вам к нам!'};

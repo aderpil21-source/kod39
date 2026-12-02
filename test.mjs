@@ -20,22 +20,29 @@ try{
  const exit=once(proc,'exit');proc.kill();await exit;await start();state=(await call('/api/state')).body;assert.equal(state.history.length,2);assert.equal(state.round,1);assert.equal(state.mediaAvailable[0],true);
  for(let i=2;i<4;i++){await cmd('next');await cmd('open');await cmd('close');assert.equal((await cmd('apply')).status,400);await cmd('apply',{winner:i%3})}assert.equal((await cmd('next')).body.phase,'FINISHED');
  const badEncoding=await fetch(origin+'/api/admin',{method:'POST',headers:{'content-type':'application/json','x-admin-password-encoded':'%ZZ'},body:JSON.stringify({action:'__check'})});assert.equal(badEncoding.status,401);
- const content=await (await fetch(origin+'/api/content')).json();assert.equal(content.scenes.length,26);
- assert.equal(new Set(content.scenes.map(s=>s.file)).size,26);
+ const content=await (await fetch(origin+'/api/content')).json();assert.equal(content.scenes.length,13);
+ assert.equal(new Set(content.scenes.map(s=>s.file)).size,13);
+ await cmd('media',{scene:0});let paused=(await cmd('pause')).body;assert.equal(paused.mediaAction,'pause');assert(paused.mediaPosition>=0);
+ const resumed=(await cmd('play')).body;assert.equal(resumed.mediaPosition,paused.mediaPosition);await cmd('resume');
  for(let choice=0;choice<3;choice++){
   await cmd('reset');await cmd('ready');
   for(let round=0;round<4;round++){
    await cmd('open');await cmd('close');await cmd('apply',{winner:choice});
-   let reaction=(await cmd('reaction')).body;assert.equal(reaction.scene,content.rounds[round].reactionScenes[choice]);
-   assert.equal(content.scenes[reaction.scene].dialogue,content.rounds[round].choices[choice][2]);
-   assert.equal(reaction.mediaAction,'play');assert.equal(reaction.mediaPosition,0);
-   const paused=(await cmd('pause')).body;assert.equal(paused.mediaAction,'pause');assert(paused.mediaPosition>=0);
-   const resumed=(await cmd('play')).body;assert.equal(resumed.mediaAction,'play');assert.equal(resumed.mediaPosition,paused.mediaPosition);
-   reaction=(await cmd('next')).body;
-   if(round===3){assert.equal(reaction.phase,'FINISHED');assert.equal(reaction.scene,content.finaleScene)}
+   const reaction=(await cmd('reaction')).body,card=content.rounds[round].reactionCards[choice];
+   assert.equal(reaction.scene,content.rounds[round].scene);assert.equal(card.body,content.rounds[round].choices[choice][2]);
+   assert(card.image.startsWith('/assets/cat-reaction-'));assert.equal(reaction.mediaAction,'pause');
+   assert.equal((await call('/api/admin',{action:'play'},undefined,true)).status,400);
+   const next=(await cmd('next')).body;if(round===3){assert.equal(next.phase,'FINISHED');assert.equal(next.mediaAction,'pause')}
   }
  }
- console.log('PASS: 26 unique media slots; all 12 winning video reactions; finale selection; play/pause position preservation.');
+ const {DatabaseSync}=await import('node:sqlite');const legacyDB=new DatabaseSync(path.join(temp,'event.sqlite'));
+ const legacy=JSON.parse(legacyDB.prepare('SELECT state FROM event_state WHERE id=1').get().state);legacy.phase='MEDIA';legacy.scene=25;
+ legacyDB.prepare('UPDATE event_state SET state=?,revision=revision+1 WHERE id=1').run(JSON.stringify(legacy));legacyDB.close();
+ const migrated=(await call('/api/state')).body;assert.equal(migrated.phase,'REACTION');assert.equal(migrated.scene,content.rounds[3].scene);assert.equal(migrated.history.length,4);
+ assert.equal((await cmd('next')).body.phase,'FINISHED');
+ for(const round of content.rounds)for(const card of round.reactionCards)assert(fs.existsSync('public'+card.image));
+ assert(fs.existsSync('public'+content.finaleReaction.image));
+ console.log('PASS: 13 programme slots; all 12 image reactions; image finale; media play/pause; reaction phases do not start video.');
  assert.equal(qrMatrix('https://example.ru/play').length,41);assert(qrSVG('https://example.ru/play').includes('<svg'));assert.throws(()=>qrMatrix('a'.repeat(135)));
  console.log('PASS: 23 catalogue entries; public routes; 250 concurrent HTTP ballots; duplicate prevention; authentication; cross-origin blocking; one-time result application; MP4 upload and byte ranges; 4 rounds; persistence across process restart.');
 }finally{if(proc?.exitCode===null){const exit=once(proc,'exit');proc.kill();await exit}fs.rmSync(temp,{recursive:true,force:true})}
