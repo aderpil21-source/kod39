@@ -98,10 +98,16 @@ const cookieName='__Host-kod39-pilot';
 const cookieAttrs='; Path=/; Secure; HttpOnly; SameSite=Strict';
 const browserHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'};
 function sessionCookie(e,name=cookieName){
- const candidates=(Array.isArray(e.cookies)?e.cookies:[]).flatMap(x=>String(x).split(';')).map(s=>s.trim()).filter(s=>s.startsWith(name+'='));
- if(candidates.length!==1)return '';
- const token=candidates[0].slice(name.length+1);
- return /^[a-f0-9]{64}$/.test(token)?token:'';
+ // Gateway in live testing supplies the raw Cookie header, not event.cookies.
+ // Support both representations, reject conflicting/ambiguous cookies.
+ const h=Object.entries(e.headers||{}).filter(([k])=>k.toLowerCase()==='cookie').flatMap(([,v])=>Array.isArray(v)?v:[v]);
+ const m=Object.entries(e.multiValueHeaders||{}).filter(([k])=>k.toLowerCase()==='cookie').flatMap(([,v])=>Array.isArray(v)?v:[v]);
+ const a=Array.isArray(e.cookies)?e.cookies:[];
+ const groups=[a,h,m].map(parts=>parts.flatMap(x=>String(x).split(';')).map(s=>s.trim()).filter(s=>s.startsWith(name+'=')).map(s=>s.slice(name.length+1)));
+ if(groups.some(g=>g.length>1))return '';
+ const values=groups.flat();
+ if(!values.length||values.some(v=>!(/^[a-f0-9]{64}$/.test(v))||v!==values[0]))return '';
+ return values[0];
 }
 function fail(status,error){return response(status,{ok:false,error})}
 module.exports.handler=async(event,context)=>{
@@ -118,6 +124,22 @@ module.exports.handler=async(event,context)=>{
   // Disposable diagnostic only: never a real session; no DB or email calls.
   const probe=new URLSearchParams(event.rawQueryString||'').get('cookie-test');
   const probeName='__Host-kod39-cookie-probe';
+  if(probe==='verify-v7'){
+   const nonce=randomBytes(18).toString('base64');
+   const html='<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>КОД 39 · Проверка V7</title><style nonce="'+nonce+'">body{background:#171f29;color:white;font:18px system-ui;padding:32px}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}</style><h1>Проверка сессии V7</h1><p>Без писем, базы данных и настоящих сессий.</p><pre id="result">Проверяем…</pre><script nonce="'+nonce+'">(async()=>{const out=document.getElementById("result");try{const run=async step=>{const r=await fetch("/?cookie-test="+step,{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);return r.json()};await run("v7-start");const a=await run("v7-check");const b=await run("v7-check");out.textContent=JSON.stringify({version:"cookie-probe-v7",cookieReceived:a.cookieReceived,cookieCleared:!b.cookieReceived,ok:a.cookieReceived&&!b.cookieReceived,mailSent:false,databaseUsed:false},null,2)}catch(e){out.textContent="Ошибка: "+e.message}})()</script></html>';
+   return {statusCode:200,headers:{...browserHeaders,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"},body:html};
+  }
+  if(probe==='v7-start'){
+   const r=response(200,{version:'cookie-probe-v7'});
+   r.multiValueHeaders={'Set-Cookie':['__Host-kod39-probe-v7='+random()+cookieAttrs+'; Max-Age=120']};
+   return r;
+  }
+  if(probe==='v7-check'){
+   const r=response(200,{cookieReceived:!!sessionCookie(event,'__Host-kod39-probe-v7')});
+   r.multiValueHeaders={'Set-Cookie':['__Host-kod39-probe-v7='+cookieAttrs+'; Max-Age=0']};
+   return r;
+  }
+
   if(probe==='auto'){
    const nonce=randomBytes(18).toString('base64');
    const html='<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>КОД 39 · Диагностика</title><style nonce="'+nonce+'">body{background:#171f29;color:white;font:18px system-ui;padding:32px}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}button{padding:12px}</style><h1>Проверка браузера V6</h1><p>Письма не отправляются. База не используется.</p><pre id="result">Проверяем…</pre><script nonce="'+nonce+'">(async()=>{const out=document.getElementById("result");try{const run=async step=>{const r=await fetch("/?cookie-test="+step,{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);return r.json()};const a=await run("v6-start-h");await run("v6-start-m");const b=await run("v6-check");out.textContent=JSON.stringify({version:a.version,...b},null,2)}catch(e){out.textContent="Ошибка: "+e.message}})()</script></html>';
