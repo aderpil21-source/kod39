@@ -119,14 +119,14 @@ module.exports.handler=async(event,context)=>{
   const probe=new URLSearchParams(event.rawQueryString||'').get('cookie-test');
   const probeName='__Host-kod39-cookie-probe';
   if(probe==='start'){
-   const r=response(200,{ok:true,version:'cookie-probe-v4',step:'open-check',mailSent:false,databaseUsed:false});
-   r.cookies=[probeName+'='+random()+cookieAttrs+'; Max-Age=300'];
+   const r=response(200,{ok:true,version:'cookie-probe-v5',step:'open-check',mailSent:false,databaseUsed:false});
+   r.multiValueHeaders={'Set-Cookie':[probeName+'='+random()+cookieAttrs+'; Max-Age=300']};
    return r;
   }
   if(probe==='check'){
    const received=Boolean(sessionCookie(event,probeName));
-   const r=response(200,{ok:received,version:'cookie-probe-v4',cookieReceived:received,mailSent:false,databaseUsed:false});
-   r.cookies=[probeName+'='+cookieAttrs+'; Max-Age=0'];
+   const r=response(200,{ok:received,version:'cookie-probe-v5',cookieReceived:received,mailSent:false,databaseUsed:false});
+   r.multiValueHeaders={'Set-Cookie':[probeName+'='+cookieAttrs+'; Max-Age=0']};
    return r;
   }
   const nonce=randomBytes(18).toString('base64');
@@ -163,10 +163,10 @@ module.exports.handler=async(event,context)=>{
  if(action==='verify-code'&&result.statusCode===200){
   const payload=JSON.parse(result.body);
   if(!/^[a-f0-9]{64}$/.test(payload.sessionToken||''))return fail(503,'session_failed');
-  result.cookies=[cookieName+'='+payload.sessionToken+cookieAttrs+'; Max-Age=86400'];
+  result.multiValueHeaders={'Set-Cookie':[cookieName+'='+payload.sessionToken+cookieAttrs+'; Max-Age=86400']};
   delete payload.sessionToken;
   result.body=JSON.stringify(payload);
  }
- if(action==='logout')result.cookies=[cookieName+'='+cookieAttrs+'; Max-Age=0'];
+ if(action==='logout')result.multiValueHeaders={'Set-Cookie':[cookieName+'='+cookieAttrs+'; Max-Age=0']};
  return result;
 };
