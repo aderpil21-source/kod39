@@ -118,6 +118,23 @@ module.exports.handler=async(event,context)=>{
   // Disposable diagnostic only: never a real session; no DB or email calls.
   const probe=new URLSearchParams(event.rawQueryString||'').get('cookie-test');
   const probeName='__Host-kod39-cookie-probe';
+  if(probe==='auto'){
+   const nonce=randomBytes(18).toString('base64');
+   const html='<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>КОД 39 · Диагностика</title><style nonce="'+nonce+'">body{background:#171f29;color:white;font:18px system-ui;padding:32px}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}button{padding:12px}</style><h1>Проверка браузера V6</h1><p>Письма не отправляются. База не используется.</p><pre id="result">Проверяем…</pre><script nonce="'+nonce+'">(async()=>{const out=document.getElementById("result");try{const run=async step=>{const r=await fetch("/?cookie-test="+step,{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);return r.json()};const a=await run("v6-start-h");await run("v6-start-m");const b=await run("v6-check");out.textContent=JSON.stringify({version:a.version,...b},null,2)}catch(e){out.textContent="Ошибка: "+e.message}})()</script></html>';
+   return {statusCode:200,headers:{...browserHeaders,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"},body:html};
+  }
+  if(probe==='v6-start-h'||probe==='v6-start-m'){
+   const r=response(200,{version:'cookie-probe-v6'});
+   if(probe==='v6-start-h')r.headers['Set-Cookie']='__Host-kod39-probe-h='+random()+cookieAttrs+'; Max-Age=120';
+   else r.multiValueHeaders={'Set-Cookie':['__Host-kod39-probe-m='+random()+cookieAttrs+'; Max-Age=120']};
+   return r;
+  }
+  if(probe==='v6-check'){
+   const h=Object.fromEntries(Object.entries(event.headers||{}).map(([k,v])=>[k.toLowerCase(),v]));
+   const fallback=name=>String(h.cookie||'').split(';').map(s=>s.trim()).some(s=>s.startsWith(name+'=')&&/^[a-f0-9]{64}$/.test(s.slice(name.length+1)));
+   return response(200,{arrayHeader:!!sessionCookie(event,'__Host-kod39-probe-h'),arrayMulti:!!sessionCookie(event,'__Host-kod39-probe-m'),rawHeader: fallback('__Host-kod39-probe-h'),rawMulti:fallback('__Host-kod39-probe-m'),mailSent:false,databaseUsed:false});
+  }
+
   if(probe==='start'){
    const r=response(200,{ok:true,version:'cookie-probe-v5',step:'open-check',mailSent:false,databaseUsed:false});
    r.multiValueHeaders={'Set-Cookie':[probeName+'='+random()+cookieAttrs+'; Max-Age=300']};
