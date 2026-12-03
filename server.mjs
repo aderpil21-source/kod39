@@ -1,4 +1,4 @@
-import {gzipSync} from 'node:zlib';import {createRequire} from 'node:module';
+import {passportService} from './passport-service.mjs';import {gzipSync} from 'node:zlib';import {createRequire} from 'node:module';
 import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {DatabaseSync} from 'node:sqlite';import {Readable,Transform} from 'node:stream';import {pipeline} from 'node:stream/promises';import {randomUUID} from 'node:crypto';import engine from './build/engine.mjs';import {qrSVG} from './qr.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url)),publicRoot=path.resolve(root,'public');
 const password=process.env.ADMIN_PASSWORD||'';if(password.length<16)throw Error('Set ADMIN_PASSWORD with at least 16 characters.');
@@ -17,9 +17,11 @@ const staticCache=new Map(),catalogBody=Buffer.from(JSON.stringify(createRequire
 const publicURL=process.env.PUBLIC_URL?new URL(process.env.PUBLIC_URL).origin:null;
 // Only enable after the operator has approved a compliant subscription form and mailing process.
 function reminderConfig(){if(process.env.PASSPORT_REMINDERS_ENABLED!=='true')return {enabled:false};try{const u=new URL(process.env.PASSPORT_REMINDERS_FORM_URL||'');if(u.protocol!=='https:'||u.username||u.password)return {enabled:false};return {enabled:true,url:u.href};}catch{return {enabled:false}}}
+const handlePassport=passportService(db,process.env);
 const server=http.createServer(async(req,res)=>{try{
  const origin=(publicURL?new URL(publicURL).protocol:'http:')+'//'+req.headers.host,url=new URL(req.url,origin),route=url.pathname;
  res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','same-origin');
+ if(await handlePassport(req,res,route))return;
  if(route==='/api/passport-reminders'&&req.method==='GET'){res.setHeader('content-type','application/json; charset=utf-8');res.setHeader('cache-control','no-store');return res.end(JSON.stringify(reminderConfig()))}
  if(route==='/api/content'&&req.method==='GET'){res.setHeader('content-type','application/json; charset=utf-8');res.setHeader('cache-control','public,max-age=300');const gzip=/\bgzip\b/.test(req.headers['accept-encoding']||'');if(gzip)res.setHeader('content-encoding','gzip');res.setHeader('vary','Accept-Encoding');return res.end(gzip?catalogGzip:catalogBody)}
  if(route==='/health'){const allowedOrigins=['https://kod-39.ru','https://www.kod-39.ru','https://aderpil21-source.github.io'];if(allowedOrigins.includes(req.headers.origin))res.setHeader('access-control-allow-origin',req.headers.origin);res.setHeader('vary','Origin');res.setHeader('cache-control','no-store');res.setHeader('content-type','application/json');return res.end(JSON.stringify({ok:true,storage:'sqlite'}))}
