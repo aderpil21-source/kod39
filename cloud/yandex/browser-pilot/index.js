@@ -38,13 +38,191 @@ function normalizeEmail(value){
  if(local.startsWith('.')||local.endsWith('.')||local.includes('..')||domain.split('.').some(s=>!s||s.length>63||s.startsWith('-')||s.endsWith('-')))return '';
  return email;
 }
+
+const EVENT_DATE='6 декабря 2026 года';
+const participantActions=['me','logout','profile-get','profile-save','profile-clear','inbox','game-link','game-progress','certificate-get','certificate-issue','certificate-download','certificate-sample'];
+const operatorActions=['operator-list','operator-message','operator-release','operator-correct-name'];
+function safeText(value,max){return typeof value==='string'&&value.length<=max&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)?value.normalize('NFC').trim():''}
+function nameValue(value){const s=safeText(value,150).replace(/\s+/g,' ');return /^[\p{L}\p{M} .’'\-]+$/u.test(s)&&s.split(' ').length>=2?s:''}
+function eventId(v){return typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v)?v:''}
+function eventConfig(){return eventId(process.env.CERTIFICATE_EVENT_ID)}
+function policyInfo(){
+ const url=k=>{try{const u=new URL(process.env[k]||'');return u.protocol==='https:'&&!u.username&&!u.password?u.href:''}catch{return ''}};
+ const version=process.env.PD_VERSION||'';
+ const policy=url('PD_POLICY_URL'),login=url('PD_LOGIN_CONSENT_URL'),certificate=url('PD_CERT_CONSENT_URL');
+ const approved=process.env.PD_APPROVED==='true'&&/^[a-zA-Z0-9_-]{1,64}$/.test(version)&&!!policy&&!!login&&!!certificate&&new Set([policy,login,certificate]).size===3;
+ return {approved,version:approved?version:'private-pilot',policy,login,certificate};
+}
+function native(result){return rows(result).length?TypedData.createNativeObjects(result.resultSets[0]):[]}
+function jsonValue(v){return typeof v==='string'?JSON.parse(v):v}
+function proofValue(token){
+ const key=process.env.PASSPORT_BRIDGE_KEY||'';
+ if(!/^[a-f0-9]{64}$/i.test(key)||typeof token!=='string'||token.length>3000)return null;
+ const [payload,sig,...extra]=token.split('.');
+ if(extra.length||!payload||!/^[a-zA-Z0-9_-]+$/.test(payload)||!/^[a-f0-9]{64}$/.test(sig||''))return null;
+ const expected=createHmac('sha256',Buffer.from(key,'hex')).update('kod39-game-v1\0'+payload).digest('hex');
+ if(!same(sig,expected))return null;
+ try{
+  const p=JSON.parse(Buffer.from(payload,'base64url').toString('utf8'));
+  if(p.v!==1||!eventId(p.eventId)||!(/^[a-f0-9]{64}$/.test(p.voter||''))||!Number.isSafeInteger(p.exp)||p.exp<Date.now()||p.exp>Date.now()+16*60000||!Array.isArray(p.votes)||p.votes.length<1||p.votes.length>4||typeof p.finished!=='boolean')return null;
+  if(p.votes.some(x=>!Number.isInteger(x.round)||x.round<0||x.round>3||!Number.isInteger(x.choice)||x.choice<0||x.choice>2)||new Set(p.votes.map(x=>x.round)).size!==p.votes.length)return null;
+  return {eventId:p.eventId,voter:p.voter,votes:p.votes,finished:p.finished};
+ }catch{return null}
+}
+function certificateAssets(){
+ const fs=require('node:fs'),path=require('node:path');
+ const dir=path.join(__dirname,'private');
+ const names=['academy-color.png','campus-line.png','director-signature.png','secretary-signature.png','Montserrat-Regular.ttf','Montserrat-SemiBold.ttf'];
+ const assets=Object.fromEntries(names.map(n=>[n,path.join(dir,n)]));
+ return names.every(n=>{try{const s=fs.statSync(assets[n]);return s.isFile()&&s.size>0&&s.size<=4000000}catch{return false}})?assets:null;
+}
+async function renderCertificate(fullName,number,sample){
+ const PDFDocument=require('pdfkit'),path=require('node:path');
+ const assets=sample?null:certificateAssets();
+ if(!sample&&(!assets||process.env.CERTIFICATE_ISSUANCE_ENABLED!=='true'))throw Error('certificate_assets_missing');
+ const base=path.join(__dirname,'node_modules','@fontsource','montserrat','files');
+ const doc=new PDFDocument({size:'A4',margin:0,autoFirstPage:true,info:{Title:sample?'КОД 39 — образец':'КОД 39 — сертификат участника',Author:'Президентская академия · Калининград'}});
+ const chunks=[];const done=new Promise((resolve,reject)=>{doc.on('data',x=>chunks.push(x));doc.on('end',()=>resolve(Buffer.concat(chunks)));doc.on('error',reject)});
+ function fontFor(c,bold){return assets?assets[bold?'Montserrat-SemiBold.ttf':'Montserrat-Regular.ttf']:path.join(base,'montserrat-'+(/[\u0400-\u052f]/u.test(c)?'cyrillic':'latin')+'-'+(bold?'600':'400')+'-normal.woff')}
+ function runs(s){return [...s].reduce((a,c)=>{const k=/[\u0400-\u052f]/u.test(c);if(a.length&&a.at(-1).k===k)a.at(-1).s+=c;else a.push({k,s:c});return a},[])}
+ function measure(s,size,bold){return runs(s).reduce((w,r)=>w+doc.font(fontFor(r.s[0],bold)).fontSize(size).widthOfString(r.s),0)}
+ function center(s,y,size,bold=false,color='#29345B'){let x=(595.28-measure(s,size,bold))/2;for(const r of runs(s)){doc.font(fontFor(r.s[0],bold)).fontSize(size).fillColor(color).text(r.s,x,y,{lineBreak:false});x+=doc.widthOfString(r.s)}}
+ function wrap(s,max,size,bold){const out=[];let line='';for(const word of s.split(' ')){const candidate=line?line+' '+word:word;if(line&&measure(candidate,size,bold)>max){out.push(line);line=word}else line=candidate}if(line)out.push(line);return out}
+ doc.rect(0,0,595.28,841.89).fill('#FFFFFF');
+ doc.lineWidth(2).strokeColor('#29345B').rect(24,24,547,794).stroke();
+ doc.lineWidth(4).strokeColor('#CA0F3E').moveTo(24,100).lineTo(24,24).lineTo(140,24).stroke();
+ doc.moveTo(455,818).lineTo(571,818).lineTo(571,742).stroke();
+ if(sample){center('ОБРАЗЕЦ',40,13,true,'#CA0F3E');center('ПРЕЗИДЕНТСКАЯ АКАДЕМИЯ',83,17,true);center('КАЛИНИНГРАД',110,12,true)}
+ else doc.image(assets['academy-color.png'],185,60,{fit:[225,100],align:'center',valign:'center'});
+ center('СЕРТИФИКАТ',192,34,true,'#CA0F3E');
+ center('участника Дня открытых дверей',246,16,true);
+ center('КОД 39',280,22,true);
+ let size=25;while(size>14&&wrap(fullName,460,size,true).some(s=>measure(s,size,true)>460))size--;
+ const nameLines=wrap(fullName,460,size,true);
+ if(nameLines.length>4)throw Error('name_layout');
+ nameLines.forEach((s,i)=>center(s,328+i*(size+7),size,true,'#171F29'));
+ const bodyY=328+nameLines.length*(size+7)+18;
+ center('за участие в Дне открытых дверей',bodyY,14);
+ center('Западного филиала Президентской академии',bodyY+24,13);
+ center('Калининград · '+EVENT_DATE,bodyY+61,13);
+ if(assets)doc.image(assets['campus-line.png'],107,510,{fit:[381,120],align:'center',valign:'center'});
+ else center('Макет без утверждённых подписей и изображения кампуса',552,10,false,'#CA0F3E');
+ const signY=676;
+ doc.lineWidth(0.7).strokeColor('#29345B').moveTo(64,signY).lineTo(260,signY).moveTo(335,signY).lineTo(531,signY).stroke();
+ if(assets){doc.image(assets['director-signature.png'],98,625,{fit:[132,60],align:'center',valign:'center'});doc.image(assets['secretary-signature.png'],369,625,{fit:[132,60],align:'center',valign:'center'})}
+ function left(s,x,y,size,bold){for(const r of runs(s)){doc.font(fontFor(r.s[0],bold)).fontSize(size).fillColor('#29345B').text(r.s,x,y,{lineBreak:false});x+=doc.widthOfString(r.s)}}
+ left('М. Ю. Плюхин',64,689,12,true);left('Директор Западного филиала',64,710,10,false);left('РАНХиГС',64,726,10,false);
+ left('Д. А. Горбунов',335,689,12,true);left('Ответственный секретарь',335,710,10,false);left('приёмной подкомиссии',335,726,10,false);
+ center('№ '+number,773,11,true);
+ doc.end();const pdf=await done;
+ if(pdf.length>1500000)throw Error('pdf_too_large');
+ return pdf.toString('base64');
+}
+async function hasRelease(q,id){return !!rows(await q('SELECT event_id FROM certificate_release WHERE event_id='+literal(id)+';')).length}
+async function writeReceipt(q,aid,purpose,version){
+ await q('UPSERT INTO consent_receipts (account_id,purpose,version,accepted_at) VALUES ('+aid+','+literal(purpose)+','+literal(version)+',CurrentUtcTimestamp());');
+}
+async function eventData(q,aid,id){return native(await q('SELECT result FROM game_results WHERE event_id='+literal(id)+' AND account_id='+aid+';'))[0]}
+async function operatorWork(driver,action,body){
+ const key=process.env.PASSPORT_OPERATOR_KEY||'';
+ if(!/^[a-f0-9]{64}$/i.test(key)||!same(body.operatorKey,key))return failure(401,'operator_denied');
+ return transaction(driver,async q=>{
+  const id=eventConfig();
+  if(action==='operator-list'){
+   const accounts=native(await q('SELECT account_id FROM accounts LIMIT 500;'));
+   const requests=id?native(await q('SELECT account_id,number,full_name,status FROM certificates WHERE event_id='+literal(id)+' LIMIT 500;')):[];
+   const finished=id&&rows(await q('SELECT event_id FROM game_event_status WHERE event_id='+literal(id)+' AND finished=true;')).length>0;
+   return {ok:true,accounts,requests,eventId:id||null,finished:!!finished,releaseOpen:!!id&&await hasRelease(q,id),assetsReady:!!certificateAssets(),issuanceEnabled:process.env.CERTIFICATE_ISSUANCE_ENABLED==='true'};
+  }
+  if(action==='operator-message'){
+   const msg=safeText(body.text,1000),recipient=body.recipient;
+   if(body.confirm!==true||!msg||typeof recipient!=='string'||!(recipient==='all'||/^pilot-[a-f0-9]{32}$/.test(recipient)))return failure(400,'invalid_message');
+   if(recipient!=='all'&&!rows(await q('SELECT account_id FROM accounts WHERE account_id='+literal(recipient)+';')).length)return failure(404,'account_missing');
+   await q('DECLARE $body AS Utf8; INSERT INTO inbox (recipient,message_id,body,sent_at) VALUES ('+literal(recipient)+','+literal(random())+',$body,CurrentUtcTimestamp());',{'$body':TypedValues.text(msg)});
+   return {ok:true};
+  }
+  if(!id)return failure(409,'event_not_configured');
+  const eid=literal(id);
+  if(action==='operator-release'){
+   if(body.confirm!=='ОТКРЫТЬ'||Date.now()<Date.parse('2026-12-06T10:00:00Z')||!rows(await q('SELECT event_id FROM game_event_status WHERE event_id='+eid+' AND finished=true;')).length)return failure(409,'event_not_finished');
+   if(!policyInfo().approved||!certificateAssets()||process.env.CERTIFICATE_ISSUANCE_ENABLED!=='true')return failure(409,'certificate_not_ready');
+   await q('UPSERT INTO certificate_release (event_id,opened_at) VALUES ('+eid+',CurrentUtcTimestamp());');
+   return {ok:true};
+  }
+  if(action==='operator-correct-name'){
+   const name=nameValue(body.name);
+   if(!name||body.confirm!=='ИСПРАВИТЬ'||typeof body.accountId!=='string'||!/^pilot-[a-f0-9]{32}$/.test(body.accountId))return failure(400,'invalid_name');
+   const aid=literal(body.accountId),r=native(await q('SELECT number,status FROM certificates WHERE event_id='+eid+' AND account_id='+aid+';'))[0];
+   if(!r||r.status!=='issued')return failure(404,'certificate_missing');
+   const pdf=await renderCertificate(name,r.number,false);
+   await q('DECLARE $name AS Utf8; DECLARE $pdf AS Utf8; UPDATE certificates SET full_name=$name WHERE event_id='+eid+' AND account_id='+aid+'; UPSERT INTO certificate_files (event_id,account_id,pdf_base64) VALUES ('+eid+','+aid+',$pdf);',{'$name':TypedValues.text(name),'$pdf':TypedValues.text(pdf)});
+   return {ok:true};
+  }
+  return failure(404,'unknown_action');
+ });
+}
+async function participantWork(q,action,body,aid,accountId){
+ if(action==='inbox'){
+  const personal=native(await q('SELECT message_id,body,sent_at FROM inbox WHERE recipient='+aid+' ORDER BY sent_at DESC LIMIT 100;'));
+  const all=native(await q('SELECT message_id,body,sent_at FROM inbox WHERE recipient="all"u ORDER BY sent_at DESC LIMIT 100;'));
+  const a=native(await q('SELECT created_at FROM accounts WHERE account_id='+aid+';'))[0];
+  const messages=[...personal,...all.filter(m=>a&&new Date(m.sent_at)>=new Date(a.created_at))].sort((a,b)=>new Date(b.sent_at)-new Date(a.sent_at)).slice(0,100);
+  return {ok:true,accountId,messages};
+ }
+ if(action==='game-link'){
+  const p=proofValue(body.proof);
+  if(!p||body.confirm!==true)return failure(400,'invalid_game_proof');
+  const eid=literal(p.eventId),v=literal(p.voter);
+  const old=native(await q('SELECT voter_hmac FROM game_links WHERE event_id='+eid+' AND account_id='+aid+';'))[0];
+  const claim=native(await q('SELECT account_id FROM voter_claims WHERE event_id='+eid+' AND voter_hmac='+v+';'))[0];
+  if((old&&old.voter_hmac!==p.voter)||(claim&&claim.account_id!==accountId))return failure(409,'game_already_linked');
+  const prior=await eventData(q,aid,p.eventId),previous=prior?jsonValue(prior.result):null;
+  const merged=new Map((previous?.votes||[]).map(x=>[x.round,x.choice]));
+  for(const x of p.votes)merged.set(x.round,x.choice);
+  const votes=[...merged].map(([round,choice])=>({round,choice})).sort((a,b)=>a.round-b.round);
+  await q('DECLARE $result AS Utf8; UPSERT INTO game_links (event_id,account_id,voter_hmac,linked_at) VALUES ('+eid+','+aid+','+v+',CurrentUtcTimestamp()); UPSERT INTO voter_claims (event_id,voter_hmac,account_id) VALUES ('+eid+','+v+','+aid+'); UPSERT INTO game_results (event_id,account_id,result,updated_at) VALUES ('+eid+','+aid+',CAST($result AS JsonDocument),CurrentUtcTimestamp());',{'$result':TypedValues.text(JSON.stringify({votes,finished:p.finished||!!previous?.finished}))});
+  if(p.finished)await q('UPSERT INTO game_event_status (event_id,finished) VALUES ('+eid+',true);');
+  return {ok:true,accountId,votes};
+ }
+ if(action==='game-progress'){
+  const data=native(await q('SELECT event_id,result FROM game_results WHERE account_id='+aid+' LIMIT 20;')).map(r=>({eventId:r.event_id,...jsonValue(r.result)}));
+  return {ok:true,accountId,events:data};
+ }
+ if(action==='certificate-sample')return {ok:true,accountId,pdf:await renderCertificate('Иванов Иван Иванович','SAMPLE',true)};
+ const id=eventConfig();
+ if(!id)return action==='certificate-get'?{ok:true,accountId,available:false,certificate:null}:failure(409,'event_not_configured');
+ const eid=literal(id);
+ const cert=native(await q('SELECT number,full_name,status FROM certificates WHERE event_id='+eid+' AND account_id='+aid+';'))[0];
+ if(action==='certificate-get'){
+  const linked=await eventData(q,aid,id);
+  const available=!!linked&&await hasRelease(q,id)&&!!certificateAssets()&&policyInfo().approved&&process.env.CERTIFICATE_ISSUANCE_ENABLED==='true';
+  return {ok:true,accountId,available,certificate:cert||null};
+ }
+ if(action==='certificate-download'){
+  if(!cert||cert.status!=='issued')return failure(404,'certificate_missing');
+  const file=native(await q('SELECT pdf_base64 FROM certificate_files WHERE event_id='+eid+' AND account_id='+aid+';'))[0];
+  return file?{ok:true,accountId,number:cert.number,pdf:file.pdf_base64}:failure(404,'certificate_missing');
+ }
+ if(action==='certificate-issue'){
+  if(cert)return {ok:true,accountId,certificate:cert};
+  const policy=policyInfo(),name=nameValue(body.name);
+  if(!name||body.confirmName!==true||body.acceptCertificate!==true||body.consentVersion!==policy.version)return failure(400,'invalid_name');
+  if(!policy.approved||!await hasRelease(q,id)||!await eventData(q,aid,id)||!certificateAssets()||process.env.CERTIFICATE_ISSUANCE_ENABLED!=='true')return failure(409,'certificate_not_ready');
+  const number='K39-2026-'+randomBytes(8).toString('hex').toUpperCase(),pdf=await renderCertificate(name,number,false);
+  await q('DECLARE $name AS Utf8; DECLARE $pdf AS Utf8; INSERT INTO certificates (event_id,account_id,number,full_name,status,created_at) VALUES ('+eid+','+aid+','+literal(number)+',$name,"issued"u,CurrentUtcTimestamp()); INSERT INTO certificate_files (event_id,account_id,pdf_base64) VALUES ('+eid+','+aid+',$pdf);',{'$name':TypedValues.text(name),'$pdf':TypedValues.text(pdf)});
+  await writeReceipt(q,aid,'certificate',policy.version);
+  return {ok:true,accountId,certificate:{number,full_name:name,status:'issued'}};
+ }
+ return failure(404,'unknown_action');
+}
+
 const coreHandler=async(event,context,browserEmail)=>{
  let driver,stage='configuration';
  try{
   const input=typeof event==='string'?JSON.parse(event):event||{};
   const body=typeof input.body==='string'?JSON.parse(input.body):input;
   const action=body.action||'health';
-  if(!['health','request-code','verify-code','me','logout','profile-get','profile-save','profile-clear'].includes(action))return response(404,{ok:false,error:'unknown_action'});
+  if(!['health','request-code','verify-code',...participantActions,...operatorActions].includes(action))return response(404,{ok:false,error:'unknown_action'});
   if(action==='health')return response(200,{ok:true,mode:'private-otp-pilot',enabled:process.env.PILOT_ENABLED==='true',mailEnabled:process.env.PILOT_SEND_MAIL==='true'});
   const email=normalizeEmail(browserEmail===undefined?process.env.PILOT_EMAIL:browserEmail),secret=process.env.PASSPORT_SECRET||'',iam=context?.token?.access_token;
   if(process.env.PILOT_ENABLED!=='true'||!iam||!process.env.YDB_ENDPOINT||!process.env.YDB_DATABASE||!/^.{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||/[\s,;<>]/.test(email)||email.length>254||!/^[a-f0-9]{64}$/i.test(secret))return response(503,{ok:false,error:'pilot_not_configured'});
@@ -53,6 +231,10 @@ const coreHandler=async(event,context,browserEmail)=>{
   stage='database';
   driver=new Driver({endpoint:process.env.YDB_ENDPOINT,database:process.env.YDB_DATABASE,authService:new TokenAuthService(iam)});
   if(!await driver.ready(8000))throw Error('database connection');
+  if(operatorActions.includes(action)){
+   const r=await operatorWork(driver,action,body);
+   return r.ok?response(200,r):response(r.status,{ok:false,error:r.error});
+  }
   if(action==='request-code'){
    if(process.env.PILOT_SEND_MAIL!=='true')return response(403,{ok:false,error:'mail_disabled'});
    if(body.confirmSend!==true)return response(400,{ok:false,error:'confirmSend_required'});
@@ -111,6 +293,7 @@ const coreHandler=async(event,context,browserEmail)=>{
    if(typeof sessionAccount!=='string'||!/^pilot-[a-f0-9]{32}$/.test(sessionAccount))return failure(401,'login_required');
    const aid=literal(sessionAccount);
    const accountId=sessionAccount;
+   if(!['me','logout','profile-get','profile-save','profile-clear'].includes(action))return participantWork(q,action,body,aid,accountId);
    if(action==='logout')await q('DELETE FROM account_sessions WHERE '+where+';');
    if(action==='profile-save'){
     const profile=validateProfile(body.profile);
@@ -133,13 +316,13 @@ const coreHandler=async(event,context,browserEmail)=>{
    }
    return {ok:true,accountId};
   });
-  return result.ok?response(200,{ok:true,accountId:result.accountId,mode:action==='logout'?'logged_out':'authenticated',...(result.profile?{profile:result.profile}:{})}):response(result.status,{ok:false,error:result.error});
+  return result.ok?response(200,{ok:true,accountId:result.accountId,mode:action==='logout'?'logged_out':'authenticated',...result}):response(result.status,{ok:false,error:result.error});
  }catch(e){return response(503,{ok:false,stage,errorType:e.name||'Error',errorCode:typeof e.code==='number'?e.code:null});}
  finally{if(driver)try{await driver.destroy()}catch{}}
 };
 
 
-const browserHtml="<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow\"><meta name=\"referrer\" content=\"no-referrer\"><title>КОД 39 · Мой паспорт</title><style nonce=\"__NONCE__\">*{box-sizing:border-box}body{margin:0;background:#171f29;color:#fff;font:16px system-ui,-apple-system,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:min(100%,440px);padding:36px 28px;background:#242d3d;border:1px solid #ffffff20;border-radius:28px;box-shadow:0 20px 70px #0005}small{color:#c4cbd7;letter-spacing:.08em}h1{font-size:38px;letter-spacing:-.05em;margin:20px 0 8px}p{line-height:1.55;color:#d4d9e3}label{display:block;margin:16px 0 5px}input,button{width:100%;font:inherit;border-radius:12px;padding:14px;border:1px solid #ffffff30;color:#fff;background:#171f29}button{margin-top:16px;background:#ca0f3e;border:0;font-weight:650;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px}a{color:#fff}textarea,select{width:100%;font:inherit;border:1px solid #ffffff30;color:#fff;background:#171f29;border-radius:12px;padding:12px}textarea{resize:vertical;min-height:90px}button.secondary{background:#ffffff12;border:1px solid #ffffff30}h2{font-size:23px;margin-top:24px}.pill{display:inline-block;background:#293e36;color:#b9f4ce;border-radius:20px;padding:8px 12px;font-size:13px}.section{border-top:1px solid #ffffff20;margin-top:24px;padding-top:12px}.muted{font-size:13px;color:#c4cbd7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}input:focus{outline:2px solid #ef6632}#code{letter-spacing:.4em;font-size:26px;text-align:center}</style></head><body><main><small>ПРЕЗИДЕНТСКАЯ АКАДЕМИЯ · КАЛИНИНГРАД</small><h1>Мой паспорт</h1><p>КОД 39 · Личный кабинет · V10</p><div id=\"view\"></div><p id=\"status\" role=\"status\" aria-live=\"polite\"></p><a href=\"https://kod-39.ru/public/\">Вернуться на сайт</a></main><script nonce=\"__NONCE__\">(()=>{'use strict';const view=document.querySelector('#view'),status=document.querySelector('#status');let key='',email='',challenge='',challengeProof='';const msg=t=>status.textContent=t;async function api(action,data={}){const res=await fetch('/api',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data})});const j=await res.json();if(!res.ok){const messages={login_required:'Войди в кабинет.',invalid_or_expired:'Код неверный или истёк.',retry_later:'Повтори через минуту.',pilot_daily_budget:'Дневной лимит теста исчерпан.',daily_budget:'Дневной лимит исчерпан.',recipient_budget:'Лимит отправки на этот адрес исчерпан.',monthly_budget:'Лимит отправки исчерпан.',pilot_access_denied:'Доступ к тесту закрыт.',challenge_required:'Начни вход заново и запроси новый код.',mail_disabled:'Отправка пока отключена.',invalid_profile:'Проверь длину полей и год поступления.'};throw Error(messages[j.error]||'Запрос не выполнен. Повтори позже.')}return j}function login(){view.innerHTML='<form><label for=\"email\">Электронная почта</label><input id=\"email\" type=\"email\" maxlength=\"254\" autocomplete=\"email\" required><label for=\"key\">Ключ закрытого теста</label><input id=\"key\" type=\"password\" maxlength=\"64\" autocomplete=\"off\" required><button>Получить код</button></form>';view.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;email=view.querySelector('#email').value;key=view.querySelector('#key').value;try{const r=await api('request-code',{email,pilotKey:key});challenge=r.challenge;challengeProof=r.challengeProof;key='';verify();msg('Код отправлен. Действует 10 минут.')}catch(err){msg(err.message);b.disabled=false}}}function verify(){view.innerHTML='<form><label for=\"code\">Шесть цифр из письма</label><input id=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{6}\" maxlength=\"6\" required><button>Войти</button></form><button id=\"back\" type=\"button\">Назад</button>';view.querySelector('#back').onclick=()=>{key=email=challenge=challengeProof='';msg('');login()};view.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await api('verify-code',{email,challenge,challengeProof,code:view.querySelector('#code').value});key=email=challenge=challengeProof='';try{await account();msg('Вход выполнен.')}catch(err){login();msg('Код принят, но браузер не сохранил сессию. Сообщи об этой ошибке.')}}catch(err){msg(err.message);b.disabled=false}}}async function account(){await api('me');view.innerHTML='<span class=\"pill\">Вход выполнен</span><h2>Мой профиль</h2><p class=\"muted\">Закрытая версия для проверки разных аккаунтов. Заполняй только свои данные. Все поля необязательны. Не указывай чувствительную информацию.</p><form id=\"profile\"><label for=\"p-name\">Имя или псевдоним</label><input id=\"p-name\" maxlength=\"60\" autocomplete=\"given-name\"><div class=\"grid\"><div><label for=\"p-role\">Категория</label><select id=\"p-role\"><option value=\"\">Не выбрано</option><option>Школьник</option><option>Студент колледжа</option><option>Родитель</option><option>Другое</option></select></div><div><label for=\"p-year\">Год поступления</label><input id=\"p-year\" maxlength=\"4\" inputmode=\"numeric\" pattern=\"[0-9]{4}\"></div></div><label for=\"p-region\">Город или регион</label><input id=\"p-region\" maxlength=\"80\"><label for=\"p-notes\">Личные заметки</label><textarea id=\"p-notes\" maxlength=\"500\"></textarea><button type=\"submit\">Сохранить профиль</button></form><button class=\"secondary\" id=\"clear\">Очистить профиль</button><section class=\"section\"><h2>Моя миссия</h2><p>Привязка результатов игры пока не подключена.</p><a href=\"https://game.kod-39.ru/play\">Перейти к игре</a></section><section class=\"section\"><h2>Сертификат участника</h2><p>Выдача сертификатов пока не подключена.</p></section><section class=\"section\"><h2>Абитуриенты ВКонтакте</h2><a href=\"https://vk.ru/abiturientzf\">Открыть сообщество</a></section><button class=\"secondary\" id=\"logout\">Выйти</button>';\n const fields=['name','role','year','region','notes'],form=view.querySelector('#profile'),save=form.querySelector('button'),clear=view.querySelector('#clear');\n save.disabled=true;clear.disabled=true;\n const apply=p=>fields.forEach(k=>{view.querySelector('#p-'+k).value=p[k]||''});\n view.querySelector('#logout').onclick=async()=>{try{await api('logout');login();msg('Вы вышли из кабинета.')}catch(e){msg(e.message)}};\n try{const r=await api('profile-get');apply(r.profile);save.disabled=false;clear.disabled=false}catch(e){msg('Профиль не загружен: '+e.message);return}\n form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const profile=Object.fromEntries(fields.map(k=>[k,view.querySelector('#p-'+k).value]));const r=await api('profile-save',{profile});apply(r.profile);msg('Профиль сохранён в базе данных.')}catch(e){msg(e.message)}finally{save.disabled=false}};\n clear.onclick=async()=>{if(!confirm('Удалить данные профиля? Аккаунт останется.'))return;clear.disabled=true;try{const r=await api('profile-clear');apply(r.profile);msg('Профиль очищен.')}catch(e){msg(e.message)}finally{clear.disabled=false}};\n}account().catch(()=>login())})();</script></body></html>";
+const browserHtml="<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow\"><meta name=\"referrer\" content=\"no-referrer\"><title>КОД 39 · Мой паспорт</title><style nonce=\"__NONCE__\">*{box-sizing:border-box}body{margin:0;background:#171f29;color:#fff;font:16px system-ui,-apple-system,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:min(100%,620px);padding:36px 28px;background:#242d3d;border:1px solid #ffffff20;border-radius:28px;box-shadow:0 20px 70px #0005}small{color:#c4cbd7;letter-spacing:.08em}h1{font-size:38px;letter-spacing:-.05em;margin:20px 0 8px}p{line-height:1.55;color:#d4d9e3}label{display:block;margin:16px 0 5px}input,button{width:100%;font:inherit;border-radius:12px;padding:14px;border:1px solid #ffffff30;color:#fff;background:#171f29}button{margin-top:16px;background:#ca0f3e;border:0;font-weight:650;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px}a{color:#fff}textarea,select{width:100%;font:inherit;border:1px solid #ffffff30;color:#fff;background:#171f29;border-radius:12px;padding:12px}textarea{resize:vertical;min-height:90px}button.secondary{background:#ffffff12;border:1px solid #ffffff30}h2{font-size:23px;margin-top:24px}.pill{display:inline-block;background:#293e36;color:#b9f4ce;border-radius:20px;padding:8px 12px;font-size:13px}.section{border-top:1px solid #ffffff20;margin-top:24px;padding-top:12px}.muted{font-size:13px;color:#c4cbd7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}input:focus{outline:2px solid #ef6632}#code{letter-spacing:.4em;font-size:26px;text-align:center}</style></head><body><main><small>ПРЕЗИДЕНТСКАЯ АКАДЕМИЯ · КАЛИНИНГРАД</small><h1>Мой паспорт</h1><p>КОД 39 · Личный кабинет · V11</p><p class=\"muted\" id=\"privacy-note\">Для входа используется необходимая cookie сессии на 24 часа. Рекламные cookies в кабинете не используются. Участие в игре доступно без регистрации. <a href=\"https://game.kod-39.ru/play\">Играть без кабинета</a>.</p><div id=\"view\"></div><p id=\"status\" role=\"status\" aria-live=\"polite\"></p><a href=\"https://kod-39.ru/public/\">Вернуться на сайт</a></main><script nonce=\"__NONCE__\">(()=>{'use strict';const view=document.querySelector('#view'),status=document.querySelector('#status');let key='',email='',challenge='',challengeProof='';const gameProof=new URLSearchParams(location.hash.slice(1)).get('game')||'';if(gameProof)history.replaceState(null,'',location.pathname+location.search);const policy=__POLICY__;const link=(text,url)=>{const a=document.createElement('a');a.textContent=text;a.href=url;a.rel='noopener noreferrer';a.target='_blank';return a};if(policy.approved){const p=document.querySelector('#privacy-note');p.append(' · ',link('Политика обработки данных',policy.policy))}const msg=t=>status.textContent=t;async function api(action,data={}){const res=await fetch('/api',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data})});const j=await res.json();if(!res.ok){const messages={login_required:'Войди в кабинет.',invalid_or_expired:'Код неверный или истёк.',retry_later:'Повтори через минуту.',pilot_daily_budget:'Дневной лимит теста исчерпан.',daily_budget:'Дневной лимит исчерпан.',recipient_budget:'Лимит отправки на этот адрес исчерпан.',monthly_budget:'Лимит отправки исчерпан.',pilot_access_denied:'Доступ к тесту закрыт.',challenge_required:'Начни вход заново и запроси новый код.',mail_disabled:'Отправка пока отключена.',invalid_profile:'Проверь длину полей и год поступления.',invalid_game_proof:'Подтверждение игры отсутствует или устарело.',game_already_linked:'Участие уже привязано к другому кабинету или устройству.',certificate_not_ready:'Выдача сертификатов пока закрыта.',event_not_finished:'Игра не завершена или дата мероприятия ещё не наступила.',event_not_configured:'Сессия мероприятия не назначена.',operator_denied:'Нет доступа оператора.',invalid_name:'Проверь ФИО и подтверждения.',invalid_message:'Проверь сообщение и получателя.'};throw Error(messages[j.error]||'Запрос не выполнен. Повтори позже.')}return j}function login(){view.innerHTML='<form><label for=\"email\">Электронная почта</label><input id=\"email\" type=\"email\" maxlength=\"254\" autocomplete=\"email\" required><label for=\"key\">Ключ закрытого теста</label><input id=\"key\" type=\"password\" maxlength=\"64\" autocomplete=\"off\" required><button>Получить код</button></form>';view.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;email=view.querySelector('#email').value;key=view.querySelector('#key').value;try{const r=await api('request-code',{email,pilotKey:key});challenge=r.challenge;challengeProof=r.challengeProof;key='';verify();msg('Код отправлен. Действует 10 минут.')}catch(err){msg(err.message);b.disabled=false}}}function verify(){view.innerHTML='<form><label for=\"code\">Шесть цифр из письма</label><input id=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{6}\" maxlength=\"6\" required><button>Войти</button></form><button id=\"back\" type=\"button\">Назад</button>';view.querySelector('#back').onclick=()=>{key=email=challenge=challengeProof='';msg('');login()};view.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await api('verify-code',{email,challenge,challengeProof,code:view.querySelector('#code').value});key=email=challenge=challengeProof='';try{await account();msg('Вход выполнен.')}catch(err){login();msg('Код принят, но браузер не сохранил сессию. Сообщи об этой ошибке.')}}catch(err){msg(err.message);b.disabled=false}}}async function account(){await api('me');view.innerHTML='<span class=\"pill\">Вход выполнен</span><h2>Мой профиль</h2><p class=\"muted\">Закрытая версия для проверки разных аккаунтов. Заполняй только свои данные. Все поля необязательны. Не указывай чувствительную информацию.</p><form id=\"profile\"><label for=\"p-name\">Имя или псевдоним</label><input id=\"p-name\" maxlength=\"60\" autocomplete=\"given-name\"><div class=\"grid\"><div><label for=\"p-role\">Категория</label><select id=\"p-role\"><option value=\"\">Не выбрано</option><option>Школьник</option><option>Студент колледжа</option><option>Родитель</option><option>Другое</option></select></div><div><label for=\"p-year\">Год поступления</label><input id=\"p-year\" maxlength=\"4\" inputmode=\"numeric\" pattern=\"[0-9]{4}\"></div></div><label for=\"p-region\">Город или регион</label><input id=\"p-region\" maxlength=\"80\"><label for=\"p-notes\">Личные заметки</label><textarea id=\"p-notes\" maxlength=\"500\"></textarea><button type=\"submit\">Сохранить профиль</button></form><button class=\"secondary\" id=\"clear\">Очистить профиль</button><section class=\"section\"><h2>Сообщения Академии</h2><div id=\"messages\">Загрузка…</div><button class=\"secondary\" id=\"refresh-messages\">Обновить сообщения</button></section><section class=\"section\"><h2>Моя миссия</h2><div id=\"progress\">Загрузка…</div><button id=\"game-link\">Связать участие</button><a href=\"https://game.kod-39.ru/play\">Перейти к игре</a></section><section class=\"section\"><h2>Именной сертификат</h2><div id=\"cert\">Загрузка…</div><button class=\"secondary\" id=\"sample\">Скачать образец PDF</button></section><section class=\"section\"><h2>Абитуриенты ВКонтакте</h2><a href=\"https://vk.ru/abiturientzf\">Открыть сообщество</a></section><button class=\"secondary\" id=\"logout\">Выйти</button>';\n const fields=['name','role','year','region','notes'],form=view.querySelector('#profile'),save=form.querySelector('button'),clear=view.querySelector('#clear');\n save.disabled=true;clear.disabled=true;\n const apply=p=>fields.forEach(k=>{view.querySelector('#p-'+k).value=p[k]||''});\n view.querySelector('#logout').onclick=async()=>{try{await api('logout');login();msg('Вы вышли из кабинета.')}catch(e){msg(e.message)}};\n try{const r=await api('profile-get');apply(r.profile);save.disabled=false;clear.disabled=false}catch(e){msg('Профиль не загружен: '+e.message);return}\n form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const profile=Object.fromEntries(fields.map(k=>[k,view.querySelector('#p-'+k).value]));const r=await api('profile-save',{profile});apply(r.profile);msg('Профиль сохранён в базе данных.')}catch(e){msg(e.message)}finally{save.disabled=false}};\n clear.onclick=async()=>{if(!confirm('Удалить данные профиля? Аккаунт останется.'))return;clear.disabled=true;try{const r=await api('profile-clear');apply(r.profile);msg('Профиль очищен.')}catch(e){msg(e.message)}finally{clear.disabled=false}};\n\n const run=fn=>async()=>{try{await fn()}catch(e){msg(e.message)}};\n const download=(r,sample)=>{const bytes=Uint8Array.from(atob(r.pdf),x=>x.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=sample?'kod39-obrazec.pdf':r.number+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};\n async function messages(){const r=await api('inbox'),box=view.querySelector('#messages');box.replaceChildren();if(!r.messages.length)box.textContent='Пока нет сообщений';for(const m of r.messages){const p=document.createElement('p');p.textContent=m.body;const d=document.createElement('small');d.textContent=new Date(m.sent_at).toLocaleString('ru-RU');box.append(d,p)}}\n async function progress(){const r=await api('game-progress'),box=view.querySelector('#progress');box.replaceChildren();if(!r.events.length)box.textContent='Подтверждённых решений пока нет.';for(const e of r.events){const p=document.createElement('p');p.textContent='Подтверждённые решения: '+e.votes.length+' из 4'+(e.finished?' · игра завершена':'');box.append(p);for(const v of e.votes){const line=document.createElement('p');line.className='muted';line.textContent='Раунд '+(v.round+1)+' · вариант '+(v.choice+1);box.append(line)}}}\n async function certificate(){const r=await api('certificate-get'),box=view.querySelector('#cert');box.replaceChildren();if(r.certificate){const p=document.createElement('p');p.textContent=r.certificate.full_name+' · '+r.certificate.number;box.append(p);const b=document.createElement('button');b.textContent='Скачать сертификат PDF';b.onclick=run(async()=>download(await api('certificate-download'),false));box.append(b);return}if(!r.available){box.textContent='Выдача откроется после завершения мероприятия, подтверждения участия и разрешения оператора.';return}const p=document.createElement('p');p.textContent='Укажите настоящие фамилию и имя, отчество — при наличии. Эти данные будут указаны в именном сертификате.';box.append(p);const form=document.createElement('form');form.innerHTML='<label for=\"cert-name\">Фамилия, имя, отчество (при наличии)</label><input id=\"cert-name\" maxlength=\"150\" autocomplete=\"name\" required><p class=\"muted\">Согласие на обработку персональных данных для сертификата оформляется отдельно.</p><div id=\"cert-policy\"></div><label><input type=\"checkbox\" id=\"cert-consent\" required style=\"width:auto\"> Даю согласие на обработку ФИО для оформления сертификата</label><button>Проверить ФИО</button>';box.append(form);form.querySelector('#cert-policy').append(link('Текст отдельного согласия',policy.certificate));form.onsubmit=e=>{e.preventDefault();const name=form.querySelector('#cert-name').value.trim(),accepted=form.querySelector('#cert-consent').checked;const review=document.createElement('section');review.className='section';const title=document.createElement('h2');title.textContent='Проверьте ФИО перед выпуском';const actual=document.createElement('p');actual.textContent=name;const warn=document.createElement('p');warn.textContent='После выпуска изменить ФИО самостоятельно нельзя. При ошибке обратитесь к оператору.';const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.style.width='auto';label.append(check,' Подтверждаю, что ФИО настоящее и написано правильно');const issue=document.createElement('button');issue.textContent='Выпустить сертификат';issue.disabled=true;check.onchange=()=>issue.disabled=!check.checked;const back=document.createElement('button');back.className='secondary';back.textContent='Исправить ФИО';back.onclick=()=>{review.remove();form.hidden=false};issue.onclick=async()=>{issue.disabled=true;try{await api('certificate-issue',{name,acceptCertificate:accepted,confirmName:check.checked,consentVersion:policy.version});await certificate();msg('Сертификат выпущен.')}catch(e){msg(e.message);issue.disabled=false}};review.append(title,actual,warn,label,issue,back);form.hidden=true;box.append(review)}}\n view.querySelector('#refresh-messages').onclick=run(messages);\n const gameButton=view.querySelector('#game-link');gameButton.disabled=!gameProof;gameButton.onclick=run(async()=>{if(!confirm('Связать подтверждённые решения игры с этим кабинетом?'))return;await api('game-link',{proof:gameProof,confirm:true});await progress();await certificate();msg('Участие подтверждено.')});\n view.querySelector('#sample').onclick=run(async()=>download(await api('certificate-sample'),true));\n await Promise.allSettled([messages(),progress(),certificate()]).then(results=>{const boxes=['#messages','#progress','#cert'];results.forEach((r,i)=>{if(r.status==='rejected'){const el=view.querySelector(boxes[i]);if(el)el.textContent='Не удалось загрузить. Обновите страницу.'}})});\n}\nasync function operator(){\n let operatorKey='';view.innerHTML='<h2>Панель оператора</h2><label for=\"op-key\">Ключ оператора</label><input type=\"password\" id=\"op-key\" autocomplete=\"off\"><button id=\"op-login\">Открыть панель</button><div id=\"op-tools\"></div>';\n const call=(action,body={})=>api('operator-'+action,{...body,operatorKey});\n const run=fn=>async()=>{try{await fn()}catch(e){msg(e.message)}};\n async function load(){const r=await call('list'),box=view.querySelector('#op-tools');box.innerHTML='<section class=\"section\"><h2>Сообщения участникам</h2><label>Получатель<select id=\"op-recipient\"><option value=\"all\">Все зарегистрированные к моменту отправки</option></select></label><label>Текст сообщения<textarea id=\"op-text\" maxlength=\"1000\"></textarea></label><button id=\"op-send\">Отправить</button></section><section class=\"section\"><h2>Выдача сертификатов</h2><p id=\"op-state\"></p><label>Введите ОТКРЫТЬ<input id=\"op-confirm\"></label><button id=\"op-release\">Открыть выдачу</button><button class=\"secondary\" id=\"op-refresh\">Обновить</button><div id=\"op-requests\"></div></section><button class=\"secondary\" id=\"op-exit\">Закрыть панель</button>';for(const a of r.accounts){const o=document.createElement('option');o.value=a.account_id;o.textContent=a.account_id;box.querySelector('#op-recipient').append(o)}box.querySelector('#op-state').textContent='Игра: '+(r.finished?'завершена':'не завершена')+' · выдача: '+(r.releaseOpen?'открыта':'закрыта')+' · макет: '+(r.assetsReady?'загружен':'не загружен');box.querySelector('#op-release').disabled=!r.finished||r.releaseOpen||!r.assetsReady||!r.issuanceEnabled;for(const c of r.requests){const p=document.createElement('p');p.textContent=c.full_name+' · '+c.number;const b=document.createElement('button');b.className='secondary';b.textContent='Исправить ФИО';b.onclick=run(async()=>{const name=prompt('Введите проверенное ФИО',c.full_name);if(!name||!confirm('Перевыпустить PDF с исправленным ФИО?'))return;await call('correct-name',{accountId:c.account_id,name,confirm:'ИСПРАВИТЬ'});await load()});box.querySelector('#op-requests').append(p,b)}box.querySelector('#op-send').onclick=run(async()=>{if(!confirm('Отправить сообщение выбранным получателям?'))return;await call('message',{recipient:box.querySelector('#op-recipient').value,text:box.querySelector('#op-text').value,confirm:true});box.querySelector('#op-text').value='';msg('Сообщение сохранено в кабинетах.')});box.querySelector('#op-release').onclick=run(async()=>{await call('release',{confirm:box.querySelector('#op-confirm').value});await load();msg('Выдача открыта.')});box.querySelector('#op-refresh').onclick=run(load);box.querySelector('#op-exit').onclick=()=>{operatorKey='';operator()}}\n view.querySelector('#op-login').onclick=run(async()=>{operatorKey=view.querySelector('#op-key').value;view.querySelector('#op-key').value='';await load();msg('Панель открыта.')});\n}\nif(new URLSearchParams(location.search).get('operator')==='1')operator();else account().catch(()=>login())})();</script></body></html>";
 const cookieName='__Host-kod39-pilot';
 const cookieAttrs='; Path=/; Secure; HttpOnly; SameSite=Strict';
 const browserHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'};
@@ -168,7 +351,7 @@ module.exports.handler=async(event,context)=>{
  const method=event.requestContext.http?.method,path=event.rawPath;
  if(method==='GET'&&path==='/'){
   const nonce=randomBytes(18).toString('base64');
-  return {statusCode:200,headers:{...browserHeaders,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"},body:browserHtml.replaceAll('__NONCE__',nonce)};
+  return {statusCode:200,headers:{...browserHeaders,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"},body:browserHtml.replaceAll('__NONCE__',nonce).replace('__POLICY__',JSON.stringify(policyInfo()).replace(/</g,'\\u003c'))};
  }
  if(method!=='POST'||path!=='/api')return fail(404,'not_found');
  const h=Object.fromEntries(Object.entries(event.headers||{}).map(([k,v])=>[k.toLowerCase(),v]));
@@ -180,7 +363,7 @@ module.exports.handler=async(event,context)=>{
  }catch{return fail(400,'invalid_body')}
  if(!body||typeof body!=='object'||Array.isArray(body))return fail(400,'invalid_body');
  const action=body.action;
- if(!['request-code','verify-code','me','logout','profile-get','profile-save','profile-clear'].includes(action))return fail(404,'unknown_action');
+ if(!['request-code','verify-code',...participantActions,...operatorActions].includes(action))return fail(404,'unknown_action');
  const email=normalizeEmail(body.email);
  const secret=process.env.PASSPORT_SECRET||'';
  if(!/^[a-f0-9]{64}$/i.test(secret))return fail(503,'browser_not_configured');
@@ -192,8 +375,8 @@ module.exports.handler=async(event,context)=>{
   if(!email||typeof body.challenge!=='string'||!/^[a-f0-9]{64}$/.test(body.challenge)||typeof body.challengeProof!=='string'||!/^[a-f0-9]{64}$/.test(body.challengeProof)||!same(body.challengeProof,signChallenge(email,body.challenge)))return fail(403,'challenge_required');
  }
  const sessionToken=sessionCookie(event);
- if(['me','logout','profile-get','profile-save','profile-clear'].includes(action)&&!sessionToken)return fail(401,'login_required');
- const result=await coreHandler({action,confirmSend:true,challenge:body.challenge,code:body.code,sessionToken,profile:body.profile},context,['request-code','verify-code'].includes(action)?email:undefined);
+ if(participantActions.includes(action)&&!sessionToken)return fail(401,'login_required');
+ const result=await coreHandler({action,confirmSend:true,challenge:body.challenge,code:body.code,sessionToken,profile:body.profile,operatorKey:body.operatorKey,recipient:body.recipient,text:body.text,confirm:body.confirm,proof:body.proof,name:body.name,confirmName:body.confirmName,acceptCertificate:body.acceptCertificate,consentVersion:body.consentVersion,accountId:body.accountId},context,['request-code','verify-code'].includes(action)?email:undefined);
  result.headers={...result.headers,...browserHeaders};
  if(action==='request-code'&&result.statusCode===200){
   const payload=JSON.parse(result.body);

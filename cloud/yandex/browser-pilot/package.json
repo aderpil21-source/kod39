@@ -1,0 +1,10 @@
+{
+  "name": "kod39-passport-v11",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "ydb-sdk": "5.11.1",
+    "pdfkit": "0.17.2",
+    "@fontsource/montserrat": "5.2.8"
+  }
+}
