@@ -23,10 +23,10 @@ function passportBridge(db,req,res,route,env){
  const target='https://d5dhp61nsm0rc7dmlvc6.wnq2w1o5.apigw.yandexcloud.net';
  const enabled=/^[a-f0-9]{64}$/i.test(key)&&env.PASSPORT_BROWSER_ORIGIN===target;
  if(route==='/passport-account-capture.js'&&req.method==='GET'&&enabled){
-  const js="'use strict';(()=>{if(!['/play','/play.html'].includes(location.pathname))return;let shown='';function update(){const state=window.Kod39NotesBridge?.context().state;if(!state||state.phase!=='FINISHED'){document.querySelector('#kod39-certificate-cta')?.remove();shown='';return}if(shown===state.session&&document.querySelector('#kod39-certificate-cta'))return;shown=state.session;const section=document.createElement('section');section.id='kod39-certificate-cta';section.className='card';const h=document.createElement('h2');h.textContent='ПОЛУЧИ СВОЙ ПЕРВЫЙ ДОКУМЕНТ ОТ ПРЕЗИДЕНТСКОЙ АКАДЕМИИ';const p=document.createElement('p');p.textContent='Подтверди участие в цифровом паспорте и получи именной сертификат.';const a=document.createElement('a');a.textContent='Получить сертификат';a.href='/passport-link';a.className='passport-entry';section.append(h,p,a);document.querySelector('main')?.append(section)}window.addEventListener('kod39-render',update);update()})();";
+  const js="'use strict';(()=>{if(!['/play','/play.html'].includes(location.pathname))return;let shown='',checking='';async function update(){const state=window.Kod39NotesBridge?.context().state;if(!state||state.phase!=='FINISHED'){document.querySelector('#kod39-certificate-cta')?.remove();shown='';return}if(shown===state.session||checking===state.session)return;checking=state.session;const session=state.session;try{const r=await fetch('/passport-eligibility',{cache:'no-store',credentials:'same-origin'});if(!r.ok)return;const j=await r.json();if(window.Kod39NotesBridge?.context().state?.session!==session)return;shown=session;if(!j.eligible)return;const section=document.createElement('section');section.id='kod39-certificate-cta';section.className='card';const h=document.createElement('h2');h.textContent='ПОЛУЧИ СВОЙ ПЕРВЫЙ ДОКУМЕНТ ОТ ПРЕЗИДЕНТСКОЙ АКАДЕМИИ';const p=document.createElement('p');p.textContent='Подтверди участие в цифровом паспорте и получи именной сертификат.';const a=document.createElement('a');a.textContent='Получить сертификат';a.href='/passport-link';a.className='passport-entry';section.append(h,p,a);document.querySelector('main')?.append(section)}catch{}finally{checking=''}}window.addEventListener('kod39-render',update);update()})();";
   res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(js);return true;
  }
- if(!['/passport-link','/passport-status'].includes(route))return false;
+ if(!['/passport-link','/passport-status','/passport-eligibility'].includes(route))return false;
  res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');
  const fail=(status,message)=>{res.writeHead(status,{'Content-Type':'text/plain; charset=utf-8'});res.end(message);return true};
  if(!enabled)return fail(503,'Связь с цифровым паспортом пока не подключена.');
@@ -43,6 +43,7 @@ function passportBridge(db,req,res,route,env){
   res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({eventId:state.session,finished,finishedAt:finished?Number(state.mediaUpdatedAt)||0:0}));return true;
  }
  const voter=req.headers.cookie?.match(/(?:^|;\s*)kod39=([a-f0-9-]{36})(?:;|$)/)?.[1];
+ if(route==='/passport-eligibility'){const eligible=!!voter&&finished&&!!db.prepare('SELECT 1 FROM votes WHERE session=? AND voter=? LIMIT 1').get(state.session,voter);res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({eligible}));return true;}
  if(!voter)return fail(409,'Сначала проголосуйте в игре на этом устройстве.');
  const votes=db.prepare('SELECT round,choice FROM votes WHERE session=? AND voter=? ORDER BY round').all(state.session,voter);
  if(!votes.length||votes.length>4||votes.some(v=>!Number.isInteger(v.round)||v.round<0||v.round>3||!Number.isInteger(v.choice)||v.choice<0||v.choice>2))return fail(409,'Сначала проголосуйте в игре на этом устройстве.');
@@ -61,8 +62,7 @@ async function passportAuto(){
  const row=db.prepare('SELECT state FROM event_state WHERE id=1').get();
  if(!row)return;
  const s=JSON.parse(row.state);
- const finished=s.phase==='FINISHED'&&Array.isArray(s.history)&&s.history.some(x=>Number.isInteger(x.round)&&x.round>=0&&x.round<=3)&&Number(s.mediaUpdatedAt)>=Date.parse('2026-12-06T10:00:00Z');
- if(Date.now()<Date.parse('2026-12-06T10:00:00Z'))return;
+ const finished=s.phase==='FINISHED'&&Array.isArray(s.history)&&s.history.some(x=>Number.isInteger(x.round)&&x.round>=0&&x.round<=3)&&Number(s.mediaUpdatedAt)>0;
  passportBusy=true;passportNext=Date.now()+60000;
  try{
   const r=await fetch(origin+'/api',{method:'POST',redirect:'error',signal:AbortSignal.timeout(25000),headers:{'Content-Type':'application/json','X-Kod39-Bridge-Key':key},body:JSON.stringify({action:finished?'bridge-finish':'bridge-drain',eventId:s.session})});
