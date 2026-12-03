@@ -1,3 +1,4 @@
+import {passportBridge} from './passport-bridge.mjs';
 import {gzipSync} from 'node:zlib';import {createRequire} from 'node:module';
 import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {DatabaseSync} from 'node:sqlite';import {Readable,Transform} from 'node:stream';import {pipeline} from 'node:stream/promises';import {randomUUID} from 'node:crypto';import engine from './build/engine.mjs';import {qrSVG} from './qr.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url)),publicRoot=path.resolve(root,'public');
@@ -19,6 +20,7 @@ const server=http.createServer(async(req,res)=>{try{
  const origin=(publicURL?new URL(publicURL).protocol:'http:')+'//'+req.headers.host,url=new URL(req.url,origin),route=url.pathname;
  res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','same-origin');
  if(route==='/api/content'&&req.method==='GET'){res.setHeader('content-type','application/json; charset=utf-8');res.setHeader('cache-control','public,max-age=300');const gzip=/\bgzip\b/.test(req.headers['accept-encoding']||'');if(gzip)res.setHeader('content-encoding','gzip');res.setHeader('vary','Accept-Encoding');return res.end(gzip?catalogGzip:catalogBody)}
+ if(passportBridge(db,req,res,route,process.env))return;
  if(route==='/health'){const allowedOrigins=['https://kod-39.ru','https://www.kod-39.ru','https://aderpil21-source.github.io'];if(allowedOrigins.includes(req.headers.origin))res.setHeader('access-control-allow-origin',req.headers.origin);res.setHeader('vary','Origin');res.setHeader('cache-control','no-store');res.setHeader('content-type','application/json');return res.end(JSON.stringify({ok:true,storage:'sqlite'}))}
  if(route==='/event/join-qr.svg'){if(!publicURL){res.writeHead(503);return res.end('QR is available after PUBLIC_URL is set.')}res.setHeader('content-type','image/svg+xml');res.setHeader('cache-control','no-store');return res.end(qrSVG(origin+'/play'))}
  if(route.startsWith('/api/')||route.startsWith('/media/')){
