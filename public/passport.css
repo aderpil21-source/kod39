@@ -2,3 +2,5 @@
 .pass-optional{font-size:12px;font-weight:400;color:#bcc6d6;margin-left:6px}.passport-page input[type=text]{display:block;width:100%;border:1px solid #ffffff30;border-radius:12px;background:#101722;color:#fff;font:inherit;padding:12px;margin:6px 0 16px}.passport-page #pass-profile-form label{display:block;font-size:14px;color:#e5e9f2}.pass-greeting{font-size:21px;color:#ffdbd1}.pass-reminder-status{padding:14px 0;color:#ffcfb4}.pass-card #profile-status{font-size:14px;color:#b8e3c9}
 
 .passport-page input:not([type=checkbox]){width:100%;display:block;background:#101722;color:white;border:1px solid #ffffff40;border-radius:12px;padding:12px;font:inherit;margin:8px 0 16px}.passport-page button:disabled{opacity:.5;cursor:default}
+
+.pass-vk{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;text-decoration:none;max-width:180px}.pass-vk strong{font-size:14px;line-height:1.3}.pass-vk small{font-size:12px}.pass-vk .pass-qr{display:block}.pass-vk:focus-visible{outline:2px solid #ef6632;outline-offset:5px;border-radius:8px}
