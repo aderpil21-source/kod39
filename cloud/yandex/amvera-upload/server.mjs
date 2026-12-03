@@ -34,7 +34,7 @@ function passportBridge(db,req,res,route,env){
  if(route==='/passport-status'){
   const supplied=req.headers['x-kod39-bridge-key'];
   if(typeof supplied!=='string'||!(/^[a-f0-9]{64}$/i.test(supplied))||!timingSafeEqual(Buffer.from(key,'hex'),Buffer.from(supplied,'hex')))return fail(403,'Forbidden');
- }else if(req.headers['sec-fetch-site']!=='same-origin')return fail(403,'Откройте ссылку из страницы игры.');
+ }else if(route==='/passport-link'&&req.headers['sec-fetch-site']!=='same-origin')return fail(403,'Откройте ссылку из страницы игры.');
  const row=db.prepare('SELECT state FROM event_state WHERE id=1').get();
  if(!row)return fail(409,'Игра не найдена.');
  const state=JSON.parse(row.state),finished=state.phase==='FINISHED'&&Array.isArray(state.history)&&state.history.some(x=>Number.isInteger(x.round)&&x.round>=0&&x.round<=3);
@@ -66,7 +66,7 @@ async function passportAuto(){
  passportBusy=true;passportNext=Date.now()+60000;
  try{
   const r=await fetch(origin+'/api',{method:'POST',redirect:'error',signal:AbortSignal.timeout(25000),headers:{'Content-Type':'application/json','X-Kod39-Bridge-Key':key},body:JSON.stringify({action:finished?'bridge-finish':'bridge-drain',eventId:s.session})});
-  if(r.ok){const v=await r.json();if(!v.processed)passportNext=Date.now()+180000}
+  if(r.ok){const v=await r.json();if(!v.processed)passportNext=Date.now()+180000;if(finished&&!v.releaseOpen)console.warn('Passport issuance waiting:',v.reason||'unavailable')}else console.warn('Passport bridge response:',r.status)
  }catch{}finally{passportBusy=false}
 }
 const passportTimer=setInterval(()=>passportAuto().catch(()=>{}),5000);passportTimer.unref();
@@ -76,7 +76,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(passportBridge(db,req,res,route,process.env))return;
  if(await handlePassport(req,res,route))return;
  if(route==='/api/content'&&req.method==='GET'){res.setHeader('content-type','application/json; charset=utf-8');res.setHeader('cache-control','public,max-age=300');const gzip=/\bgzip\b/.test(req.headers['accept-encoding']||'');if(gzip)res.setHeader('content-encoding','gzip');res.setHeader('vary','Accept-Encoding');return res.end(gzip?catalogGzip:catalogBody)}
- if(route==='/health'){const allowedOrigins=['https://kod-39.ru','https://www.kod-39.ru','https://aderpil21-source.github.io'];if(allowedOrigins.includes(req.headers.origin))res.setHeader('access-control-allow-origin',req.headers.origin);res.setHeader('vary','Origin');res.setHeader('cache-control','no-store');res.setHeader('content-type','application/json');return res.end(JSON.stringify({ok:true,storage:'sqlite'}))}
+ if(route==='/health'){const allowedOrigins=['https://kod-39.ru','https://www.kod-39.ru','https://aderpil21-source.github.io'];if(allowedOrigins.includes(req.headers.origin))res.setHeader('access-control-allow-origin',req.headers.origin);res.setHeader('vary','Origin');res.setHeader('cache-control','no-store');res.setHeader('content-type','application/json');return res.end(JSON.stringify({ok:true,storage:'sqlite',version:'15',passportBridge:/^[a-f0-9]{64}$/i.test(process.env.PASSPORT_BRIDGE_KEY||'')&&process.env.PASSPORT_BROWSER_ORIGIN==='https://d5dhp61nsm0rc7dmlvc6.wnq2w1o5.apigw.yandexcloud.net'}))}
  if(route==='/event/join-qr.svg'){if(!publicURL){res.writeHead(503);return res.end('QR is available after PUBLIC_URL is set.')}res.setHeader('content-type','image/svg+xml');res.setHeader('cache-control','no-store');return res.end(qrSVG(origin+'/play'))}
  if(route.startsWith('/api/')||route.startsWith('/media/')){
   if(route.startsWith('/api/')&&Number(req.headers['content-length']||0)>4096){res.writeHead(413);return res.end('Request too large')}
