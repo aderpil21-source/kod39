@@ -1,7 +1,7 @@
 // Replaced by the dependency-free bundler.
 const CONTENT = /* CONTENT */ null;
 const ASSETS = /* ASSETS */ {};
-function enterGame(s){const next=s.scene+1;s.quizVisible=false;s.mediaPosition=0;s.mediaUpdatedAt=Date.now();delete s.scanEndsAt;if(!CONTENT.scenes[next]){s.phase='FINISHED';return s}s.scene=next;s.phase='MEDIA';s.mediaAction='play';normalizeState(s);return s}
+function enterGame(s){const next=s.scene+1;s.quizVisible=false;s.mediaPosition=0;s.mediaUpdatedAt=Date.now();delete s.scanEndsAt;if(!CONTENT.scenes[next]){s.phase='FINISHED';s.mediaAction='pause';return s}s.scene=next;s.phase='MEDIA';s.mediaAction='play';normalizeState(s);return s}
 function beginFromIntro(s){const next=CONTENT.rounds.findIndex((_,i)=>!s.applied.includes(i));s.round=next<0?0:next;s.scene=CONTENT.rounds[s.round].scene;s.phase='READY';s.quizVisible=false;s.mediaAction='pause';s.mediaPosition=0;s.winner=s.history.find(h=>h.round===s.round)?.winner??null;delete s.scanEndsAt;return s}
 function normalizeState(s){if(s.phase==='PREVIEW')s.phase='READY';if(!CONTENT.scenes[s.scene]){if(s.phase==='MEDIA')s.phase=s.applied.includes(s.round)?'REACTION':'READY';s.scene=CONTENT.rounds[s.round].scene;s.mediaAction='pause';s.mediaPosition=0}if(s.phase==='MEDIA'&&CONTENT.scenes[s.scene].kind==='interactive'){s.round=CONTENT.scenes[s.scene].round;s.quizVisible=false;s.phase='READY';s.winner=s.history.find(h=>h.round===s.round)?.winner??null;s.mediaAction='pause'}return s}
 const initial=()=>({session:crypto.randomUUID(),phase:'LOBBY',round:0,scene:0,values:[55,55,55],applied:[],history:[],winner:null,quizVisible:false});

@@ -1,0 +1,25 @@
+-- Run in kod39-db only. No personal data or credentials.
+CREATE TABLE IF NOT EXISTS mail_reservations (
+    reservation_id Utf8 NOT NULL,
+    reserved_at Timestamp NOT NULL,
+    kind Utf8,
+    PRIMARY KEY (reservation_id),
+    INDEX by_time GLOBAL ON (reserved_at)
+);
+
+CREATE TABLE IF NOT EXISTS mail_outbox (
+    message_id Utf8 NOT NULL,
+    account_id Utf8 NOT NULL,
+    template Utf8 NOT NULL,
+    status Utf8 NOT NULL,
+    not_before Timestamp,
+    created_at Timestamp,
+    PRIMARY KEY (message_id),
+    INDEX by_status GLOBAL ON (status, not_before)
+);
+
+CREATE TABLE IF NOT EXISTS mail_rate_guard (
+    guard_id Utf8 NOT NULL,
+    generation Uint64,
+    PRIMARY KEY (guard_id)
+);

@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS game_results (
+ event_id Utf8 NOT NULL, account_id Utf8 NOT NULL, result JsonDocument, updated_at Timestamp,
+ PRIMARY KEY (event_id,account_id)
+);
+CREATE TABLE IF NOT EXISTS game_event_status (
+ event_id Utf8 NOT NULL, finished Bool, PRIMARY KEY (event_id)
+);
+CREATE TABLE IF NOT EXISTS certificate_files (
+ event_id Utf8 NOT NULL, account_id Utf8 NOT NULL, pdf_base64 Utf8,
+ PRIMARY KEY (event_id,account_id)
+);
+CREATE TABLE IF NOT EXISTS consent_receipts (
+ account_id Utf8 NOT NULL, purpose Utf8 NOT NULL, version Utf8 NOT NULL, accepted_at Timestamp,
+ PRIMARY KEY (account_id,purpose,version)
+);
+
+CREATE TABLE IF NOT EXISTS mail_ip_reservations (
+ ip_hmac Utf8 NOT NULL, reservation_id Utf8 NOT NULL, reserved_at Timestamp,
+ PRIMARY KEY (ip_hmac,reservation_id)
+);
