@@ -4,3 +4,7 @@ build/
 node_modules/
 *.tar.gz
 *.zip
+
+private-certificate-assets/
+issued/
+*.pdf
