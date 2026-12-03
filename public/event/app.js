@@ -48,11 +48,16 @@ view.addEventListener('click',async e=>{if(e.target.id!=='upload-button')return;
 
 function syncVideo(){
  const v=$('#scene-video');if(!v)return;
- const target=(S.mediaPosition||0)+(S.mediaAction==='play'?Math.max(0,((S.serverTime||Date.now())-(S.mediaUpdatedAt||Date.now()))/1000):0);
- const seek=()=>{if(Number.isFinite(v.duration)&&Math.abs(v.currentTime-target)>1.5)v.currentTime=Math.min(target,Math.max(0,v.duration-.05));};
- if(v.readyState)seek();else v.addEventListener('loadedmetadata',seek,{once:true});
- if(S.mediaAction==='pause')v.pause();else if(!v.ended)v.play().catch(()=>notice('Нажмите «Включить звук и экран» на большом экране.',true));
+ const sceneKey=S.session+':'+S.scene,commandKey=sceneKey+':'+S.mediaUpdatedAt+':'+S.mediaAction;
+ if(v.dataset.syncCommand===commandKey)return;
+ const fresh=v.dataset.syncScene!==sceneKey||!v.dataset.syncCommand;
+ const restart=S.mediaAction==='play'&&(S.mediaPosition||0)===0;
+ v.dataset.syncScene=sceneKey;v.dataset.syncCommand=commandKey;
+ const position=fresh||restart?Math.max(0,S.mediaPosition||0):null;
+ const apply=()=>{if(v.dataset.syncCommand!==commandKey)return;if(position!==null&&Number.isFinite(v.duration))v.currentTime=Math.min(position,Math.max(0,v.duration-.05));if(S.mediaAction==='pause')v.pause();else v.play().catch(()=>notice('Нажмите «Включить звук и экран» на большом экране.',true));};
+ if(v.readyState)apply();else v.addEventListener('loadedmetadata',apply,{once:true});
 }
+
 if(role==='screen'){
  const unlock=document.createElement('button');unlock.id='screen-unlock';unlock.textContent='Включить звук и экран';
  document.querySelector('header').append(unlock);unlock.title='Нажмите H, чтобы показать или скрыть управление экраном';
