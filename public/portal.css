@@ -156,3 +156,32 @@ footer{background:var(--ink);color:#e2e8f0}footer strong{color:white}
 }
 .campus-frames{border-radius:16px}
 @media(prefers-reduced-motion:reduce){#page>section,#page>.section-grid,#page>.table-wrap{animation:none!important}.pathway,.program-card,.card,.button,.map-node{transition:none!important}}
+
+
+/* Minimal native scrollbars: preserve scrolling and keyboard access. */
+html,#sidebar,.table-wrap,dialog{
+  scrollbar-width:thin;
+  scrollbar-color:rgba(41,52,91,.38) transparent;
+}
+html::-webkit-scrollbar,#sidebar::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar,dialog::-webkit-scrollbar{width:6px;height:6px}
+html::-webkit-scrollbar-track,#sidebar::-webkit-scrollbar-track,
+.table-wrap::-webkit-scrollbar-track,dialog::-webkit-scrollbar-track{background:transparent}
+html::-webkit-scrollbar-thumb,#sidebar::-webkit-scrollbar-thumb,
+.table-wrap::-webkit-scrollbar-thumb,dialog::-webkit-scrollbar-thumb{
+  background:rgba(41,52,91,.38);
+  border-radius:999px;
+}
+html::-webkit-scrollbar-thumb:hover,#sidebar::-webkit-scrollbar-thumb:hover,
+.table-wrap::-webkit-scrollbar-thumb:hover,dialog::-webkit-scrollbar-thumb:hover{
+  background:rgba(41,52,91,.62);
+}
+html::-webkit-scrollbar-button,#sidebar::-webkit-scrollbar-button,
+.table-wrap::-webkit-scrollbar-button,dialog::-webkit-scrollbar-button{display:none}
+html::-webkit-scrollbar-corner,#sidebar::-webkit-scrollbar-corner,
+.table-wrap::-webkit-scrollbar-corner,dialog::-webkit-scrollbar-corner{background:transparent}
+@media(forced-colors:active){
+  html,#sidebar,.table-wrap,dialog{scrollbar-color:auto}
+  html::-webkit-scrollbar-thumb,#sidebar::-webkit-scrollbar-thumb,
+  .table-wrap::-webkit-scrollbar-thumb,dialog::-webkit-scrollbar-thumb{background:ButtonText}
+}
