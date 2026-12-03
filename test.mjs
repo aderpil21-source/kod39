@@ -47,7 +47,7 @@ try{
  await cmd('reset');const intro=(await cmd('media',{scene:3})).body;
  assert.equal((await call('/api/intro-ended',{session:intro.session,mediaUpdatedAt:intro.mediaUpdatedAt})).body.phase,'MEDIA');
  const fixtureDB=new DatabaseSync(path.join(temp,'event.sqlite'));
- let fixture=JSON.parse(fixtureDB.prepare('SELECT state FROM event_state WHERE id=1').get().state);fixture.mediaUpdatedAt=Date.now()-30000;
+ let fixture=JSON.parse(fixtureDB.prepare('SELECT state FROM event_state WHERE id=1').get().state);fixture.mediaUpdatedAt=Date.now()-20100;
  fixtureDB.prepare('UPDATE event_state SET state=?,revision=revision+1 WHERE id=1').run(JSON.stringify(fixture));
  const scan=(await call('/api/intro-ended',{session:fixture.session,mediaUpdatedAt:fixture.mediaUpdatedAt,endedAt:Date.now()})).body;
  assert.equal(scan.phase,'SCAN');assert(scan.scanEndsAt-Date.now()>119000);assert.equal((await call('/api/intro-ended',{session:fixture.session,mediaUpdatedAt:fixture.mediaUpdatedAt})).body.scanEndsAt,scan.scanEndsAt);
