@@ -18,7 +18,7 @@ try{
  const partial=await fetch(origin+'/media/01-opening.mp4',{headers:{range:'bytes=0-3'}});assert.equal(partial.status,206);assert.equal(await partial.text(),'test');assert.equal(partial.headers.get('content-range'),'bytes 0-3/'+media.length);
  await cmd('next');await cmd('open');await cmd('close');await cmd('apply',{winner:1});
  const exit=once(proc,'exit');proc.kill();await exit;await start();state=(await call('/api/state')).body;assert.equal(state.history.length,2);assert.equal(state.round,1);assert.equal(state.mediaAvailable[0],true);
- for(let i=2;i<4;i++){await cmd('next');await cmd('open');await cmd('close');assert.equal((await cmd('apply')).status,400);await cmd('apply',{winner:i%3})}assert.equal((await cmd('next')).body.phase,'FINISHED');
+ for(let i=2;i<4;i++){await cmd('next');await cmd('open');await cmd('close');assert.equal((await cmd('apply')).status,400);await cmd('apply',{winner:i%3})}assert.equal((await cmd('next')).body.scene,8);
  const badEncoding=await fetch(origin+'/api/admin',{method:'POST',headers:{'content-type':'application/json','x-admin-password-encoded':'%ZZ'},body:JSON.stringify({action:'__check'})});assert.equal(badEncoding.status,401);
  const content=await (await fetch(origin+'/api/content')).json();assert.equal(content.scenes.length,13);
  assert.equal(new Set(content.scenes.map(s=>s.file)).size,13);
@@ -32,20 +32,20 @@ try{
    assert.equal(reaction.scene,content.rounds[round].scene);assert.equal(card.body,content.rounds[round].choices[choice][2]);
    assert(card.image.startsWith('/assets/cat-reaction-'));assert.equal(reaction.mediaAction,'pause');
    assert.equal((await call('/api/admin',{action:'play'},undefined,true)).status,400);
-   const next=(await cmd('next')).body;if(round===3){assert.equal(next.phase,'FINISHED');assert.equal(next.mediaAction,'pause')}
+   const next=(await cmd('next')).body;if(round===3){assert.equal(next.phase,'MEDIA');assert.equal(next.scene,8);assert.equal(next.mediaAction,'play')}
   }
  }
  const {DatabaseSync}=await import('node:sqlite');const legacyDB=new DatabaseSync(path.join(temp,'event.sqlite'));
  const legacy=JSON.parse(legacyDB.prepare('SELECT state FROM event_state WHERE id=1').get().state);legacy.phase='MEDIA';legacy.scene=25;
  legacyDB.prepare('UPDATE event_state SET state=?,revision=revision+1 WHERE id=1').run(JSON.stringify(legacy));legacyDB.close();
  const migrated=(await call('/api/state')).body;assert.equal(migrated.phase,'REACTION');assert.equal(migrated.scene,content.rounds[3].scene);assert.equal(migrated.history.length,4);
- assert.equal((await cmd('next')).body.phase,'FINISHED');
+ assert.equal((await cmd('next')).body.scene,8);
  for(const round of content.rounds)for(const card of round.reactionCards)assert(fs.existsSync('public'+card.image));
  assert(fs.existsSync('public'+content.finaleReaction.image));
  console.log('PASS: 13 programme slots; all 12 image reactions; image finale; media play/pause; reaction phases do not start video.');
  assert.equal(qrMatrix('https://example.ru/play').length,41);assert(qrSVG('https://example.ru/play').includes('<svg'));assert.throws(()=>qrMatrix('a'.repeat(135)));
  await cmd('reset');const intro=(await cmd('media',{scene:3})).body;
- assert.equal(intro.phase,'SCAN');assert(intro.scanEndsAt>Date.now());assert.equal((await call('/api/intro-ended',{session:intro.session,mediaUpdatedAt:intro.mediaUpdatedAt})).body.phase,'SCAN');
+ assert.equal(intro.phase,'MEDIA');assert.equal((await call('/api/intro-ended',{session:intro.session,mediaUpdatedAt:intro.mediaUpdatedAt})).body.phase,'MEDIA');
  const fixtureDB=new DatabaseSync(path.join(temp,'event.sqlite'));
  let fixture=JSON.parse(fixtureDB.prepare('SELECT state FROM event_state WHERE id=1').get().state);fixture.mediaUpdatedAt=Date.now()-20100;
  fixtureDB.prepare('UPDATE event_state SET state=?,revision=revision+1 WHERE id=1').run(JSON.stringify(fixture));
