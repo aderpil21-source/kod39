@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS certificate_mail (
+ event_id Utf8 NOT NULL,
+ account_id Utf8 NOT NULL,
+ address_cipher Utf8,
+ status Utf8,
+ requested_at Timestamp,
+ PRIMARY KEY (event_id,account_id)
+);
