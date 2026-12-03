@@ -44,5 +44,14 @@ try{
  assert(fs.existsSync('public'+content.finaleReaction.image));
  console.log('PASS: 13 programme slots; all 12 image reactions; image finale; media play/pause; reaction phases do not start video.');
  assert.equal(qrMatrix('https://example.ru/play').length,41);assert(qrSVG('https://example.ru/play').includes('<svg'));assert.throws(()=>qrMatrix('a'.repeat(135)));
+ await cmd('reset');const intro=(await cmd('media',{scene:3})).body;
+ assert.equal((await call('/api/intro-ended',{session:intro.session,mediaUpdatedAt:intro.mediaUpdatedAt})).body.phase,'MEDIA');
+ const fixtureDB=new DatabaseSync(path.join(temp,'event.sqlite'));
+ let fixture=JSON.parse(fixtureDB.prepare('SELECT state FROM event_state WHERE id=1').get().state);fixture.mediaUpdatedAt=Date.now()-30000;
+ fixtureDB.prepare('UPDATE event_state SET state=?,revision=revision+1 WHERE id=1').run(JSON.stringify(fixture));
+ const scan=(await call('/api/intro-ended',{session:fixture.session,mediaUpdatedAt:fixture.mediaUpdatedAt,endedAt:Date.now()})).body;
+ assert.equal(scan.phase,'SCAN');assert(scan.scanEndsAt-Date.now()>119000);assert.equal((await call('/api/intro-ended',{session:fixture.session,mediaUpdatedAt:fixture.mediaUpdatedAt})).body.scanEndsAt,scan.scanEndsAt);
+ fixture=JSON.parse(fixtureDB.prepare('SELECT state FROM event_state WHERE id=1').get().state);fixture.scanEndsAt=Date.now()-1;fixtureDB.prepare('UPDATE event_state SET state=?,revision=revision+1 WHERE id=1').run(JSON.stringify(fixture));fixtureDB.close();assert.equal((await call('/api/state')).body.phase,'READY');
+ console.log('PASS: intro-ended guard; shared 120-second QR timer; duplicate completion does not restart timer; expiry prepares question without opening voting.');
  console.log('PASS: 23 catalogue entries; public routes; 250 concurrent HTTP ballots; duplicate prevention; authentication; cross-origin blocking; one-time result application; MP4 upload and byte ranges; 4 rounds; persistence across process restart.');
 }finally{if(proc?.exitCode===null){const exit=once(proc,'exit');proc.kill();await exit}fs.rmSync(temp,{recursive:true,force:true})}
