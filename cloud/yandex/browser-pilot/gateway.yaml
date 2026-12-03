@@ -14,7 +14,9 @@ paths:
         function_id: d4evmqp6cmdksu3aec2h
         service_account_id: ajemdp39cq9hksal6s1s
         payload_format_version: '2.0'
-        tag: browser-pilot
+        tag: "$latest"
+        context:
+          source: kod39-passport
   /api:
     post:
       operationId: pilotApi
@@ -26,4 +28,6 @@ paths:
         function_id: d4evmqp6cmdksu3aec2h
         service_account_id: ajemdp39cq9hksal6s1s
         payload_format_version: '2.0'
-        tag: browser-pilot
+        tag: "$latest"
+        context:
+          source: kod39-passport
