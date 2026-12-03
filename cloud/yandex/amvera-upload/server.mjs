@@ -37,7 +37,7 @@ function passportBridge(db,req,res,route,env){
  }else if(req.headers['sec-fetch-site']!=='same-origin')return fail(403,'Откройте ссылку из страницы игры.');
  const row=db.prepare('SELECT state FROM event_state WHERE id=1').get();
  if(!row)return fail(409,'Игра не найдена.');
- const state=JSON.parse(row.state),finished=state.phase==='FINISHED'&&[0,1,2,3].every(r=>(state.history||[]).some(x=>x.round===r));
+ const state=JSON.parse(row.state),finished=state.phase==='FINISHED'&&Array.isArray(state.history)&&state.history.some(x=>Number.isInteger(x.round)&&x.round>=0&&x.round<=3);
  if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(state.session||''))return fail(409,'Сессия не найдена.');
  if(route==='/passport-status'){
   res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({eventId:state.session,finished}));return true;
@@ -53,6 +53,23 @@ function passportBridge(db,req,res,route,env){
  res.writeHead(303,{Location:url.href});res.end();return true;
 }
 
+// Existing Amvera process handles release and opt-in mail automatically, without an operator login.
+let passportBusy=false,passportNext=0;
+async function passportAuto(){
+ const key=process.env.PASSPORT_BRIDGE_KEY||'',origin=process.env.PASSPORT_BROWSER_ORIGIN||'';
+ if(passportBusy||Date.now()<passportNext||!(/^[a-f0-9]{64}$/i.test(key))||origin!=='https://d5dhp61nsm0rc7dmlvc6.wnq2w1o5.apigw.yandexcloud.net')return;
+ const row=db.prepare('SELECT state FROM event_state WHERE id=1').get();
+ if(!row)return;
+ const s=JSON.parse(row.state);
+ if(s.phase!=='FINISHED'||!Array.isArray(s.history)||!s.history.some(x=>Number.isInteger(x.round)&&x.round>=0&&x.round<=3))return;
+ if(Date.now()<Date.parse('2026-12-06T10:00:00Z'))return;
+ passportBusy=true;passportNext=Date.now()+60000;
+ try{
+  const r=await fetch(origin+'/api',{method:'POST',redirect:'error',signal:AbortSignal.timeout(25000),headers:{'Content-Type':'application/json','X-Kod39-Bridge-Key':key},body:JSON.stringify({action:'bridge-finish',eventId:s.session})});
+  if(r.ok){const v=await r.json();if(v.releaseOpen&&!v.processed)passportNext=Date.now()+180000;if(!v.releaseOpen)passportNext=Date.now()+60000}
+ }catch{}finally{passportBusy=false}
+}
+const passportTimer=setInterval(()=>passportAuto().catch(()=>{}),5000);passportTimer.unref();
 const server=http.createServer(async(req,res)=>{try{
  const origin=(publicURL?new URL(publicURL).protocol:'http:')+'//'+req.headers.host,url=new URL(req.url,origin),route=url.pathname;
  res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','same-origin');
@@ -65,7 +82,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(route.startsWith('/api/')&&Number(req.headers['content-length']||0)>4096){res.writeHead(413);return res.end('Request too large')}
   const headers=new Headers();for(const [k,v]of Object.entries(req.headers))if(v!==undefined)headers.set(k,Array.isArray(v)?v.join(', '):v);
   let body=req;if(route.startsWith('/api/')&&!['GET','HEAD'].includes(req.method)){let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413);res.end('Request too large');return}chunks.push(chunk)}body=Buffer.concat(chunks)}
-  const request=new Request(origin+req.url,{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body,duplex:'half'}:{})}),response=await engine.fetch(request,env);res.writeHead(response.status,Object.fromEntries(response.headers));if(response.body&&req.method!=='HEAD')await pipeline(Readable.fromWeb(response.body),res);else res.end();return;
+  const request=new Request(origin+req.url,{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body,duplex:'half'}:{})}),response=await engine.fetch(request,env);if(route==='/api/admin'&&response.ok){passportNext=0;void passportAuto().catch(()=>{})}res.writeHead(response.status,Object.fromEntries(response.headers));if(response.body&&req.method!=='HEAD')await pipeline(Readable.fromWeb(response.body),res);else res.end();return;
  }
  if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);return res.end()}
  const aliases={'/':'/index.html','/play':'/play.html','/admin':'/admin.html','/screen':'/screen.html'};let file=path.resolve(publicRoot,'.'+decodeURIComponent(aliases[route]||route));if(!file.startsWith(publicRoot+path.sep)){res.writeHead(403);return res.end()}
