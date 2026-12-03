@@ -1,0 +1,83 @@
+-- Proposed separate YDB Serverless schema. Review and apply manually only to kod39 DB.
+-- No data or credentials in this file. No production deployment.
+CREATE TABLE accounts (
+ account_id Utf8 NOT NULL,
+ email_hmac Utf8 NOT NULL,
+ email_cipher Bytes,
+ consent_version Utf8,
+ consent_at Timestamp,
+ created_at Timestamp,
+ PRIMARY KEY (account_id),
+ INDEX by_email GLOBAL ON (email_hmac)
+);
+CREATE TABLE otp_challenges (
+ email_hmac Utf8 NOT NULL,
+ challenge Utf8,
+ code_hmac Utf8,
+ attempts Uint32,
+ sent_at Timestamp,
+ expires_at Timestamp,
+ PRIMARY KEY (email_hmac)
+);
+CREATE TABLE account_sessions (
+ token_hmac Utf8 NOT NULL,
+ account_id Utf8,
+ expires_at Timestamp,
+ PRIMARY KEY (token_hmac)
+);
+CREATE TABLE profiles (
+ account_id Utf8 NOT NULL,
+ profile JsonDocument,
+ updated_at Timestamp,
+ PRIMARY KEY (account_id)
+);
+CREATE TABLE game_links (
+ event_id Utf8 NOT NULL,
+ account_id Utf8 NOT NULL,
+ voter_hmac Utf8,
+ linked_at Timestamp,
+ PRIMARY KEY (event_id, account_id),
+ INDEX by_voter GLOBAL ON (event_id, voter_hmac)
+);
+CREATE TABLE inbox (
+ recipient Utf8 NOT NULL,
+ message_id Utf8 NOT NULL,
+ body Utf8,
+ sent_at Timestamp,
+ PRIMARY KEY (recipient, message_id)
+);
+CREATE TABLE certificate_release (
+ event_id Utf8 NOT NULL,
+ opened_at Timestamp,
+ PRIMARY KEY (event_id)
+);
+CREATE TABLE certificates (
+ event_id Utf8 NOT NULL,
+ account_id Utf8 NOT NULL,
+ number Utf8,
+ full_name Utf8,
+ status Utf8,
+ private_object_key Utf8,
+ created_at Timestamp,
+ PRIMARY KEY (event_id, account_id),
+ INDEX by_number GLOBAL ON (number)
+);
+CREATE TABLE usage_limits (
+ month_id Utf8 NOT NULL,
+ metric Utf8 NOT NULL,
+ reserved Uint64,
+ PRIMARY KEY (month_id, metric)
+);
+-- Enforce uniqueness of email and voter with separate primary-key claim tables in a
+-- serializable transaction; secondary indexes alone do not enforce uniqueness.
+CREATE TABLE email_claims (
+ email_hmac Utf8 NOT NULL,
+ account_id Utf8,
+ PRIMARY KEY (email_hmac)
+);
+CREATE TABLE voter_claims (
+ event_id Utf8 NOT NULL,
+ voter_hmac Utf8 NOT NULL,
+ account_id Utf8,
+ PRIMARY KEY (event_id, voter_hmac)
+);
