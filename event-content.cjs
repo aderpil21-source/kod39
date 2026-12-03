@@ -29,7 +29,7 @@ const tasks=[
  'Узнайте, как на менеджменте и сервисе разбирают работу команд. Если уже есть высшее образование, сравните программы магистратуры.'
 ];
 rounds.forEach((r,i)=>r.visit=tasks[i]);
-module.exports={branch,rounds,scenes:require('./official-scenes.cjs'),version:'approved-2026-12-02'};
+module.exports={branch,rounds,scenes:require('./official-scenes.cjs'),version:'approved-2026-12-02-interactive-r24'};
 
 module.exports.rounds[0].tags.push('40.05.01','40.05.04');
 module.exports.rounds[2].tags.push('38.03.02');
