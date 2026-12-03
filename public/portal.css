@@ -332,3 +332,8 @@ footer{padding-bottom:90px}.footer-socials{gap:14px}
 @media(prefers-reduced-transparency:reduce){.topbar{background:#29345b}#sidebar,.cat-dock,.bot-invite,.card,.info-card,.program-card,.social-card,.mission-step{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:#fff}.hero,.mission-summary{background:#29345b}}
 @media(forced-colors:active){.cat-dock,.social-card,.mission-step,.bot-invite,.place-card{border:1px solid CanvasText}.mission-summary progress{appearance:auto;-webkit-appearance:auto}.save-program[aria-pressed=true]{border:2px solid Highlight}}
 @media print{.cat-dock,.bot-invite,.save-program,.mission-check,.footer-socials{display:none!important}.motion-ready{opacity:1!important;transform:none!important}.mission-summary{color:#171f29;background:white}.mission-summary p,.mission-summary .eyebrow{color:#171f29}.mission-grid{display:block}.mission-step{break-inside:avoid;margin-bottom:15px}}
+
+.portal-arrow{display:inline-block;width:15px;height:15px;flex-shrink:0;vertical-align:-2px;overflow:visible}
+.home-tool>svg{width:28px;height:28px;display:block}
+.social-arrow .portal-arrow{width:18px;height:18px}
+@media(max-width:900px){.home-tool>svg{width:24px;height:24px}}
