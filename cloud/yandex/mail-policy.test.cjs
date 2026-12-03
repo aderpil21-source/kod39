@@ -1,0 +1,10 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {assessMailBudget}=require('./mail-policy.cjs');
+const now=Date.UTC(2026,11,3,12);
+const n=(count,age=1000)=>Array(count).fill(now-age);
+test('200/day cap',()=>{assert.equal(assessMailBudget(n(199),now,'otp').allowed,true);assert.equal(assessMailBudget(n(200),now,'otp').allowed,false)});
+test('monthly cap',()=>{assert.equal(assessMailBudget(n(2000,90000000),now,'otp').allowed,false)});
+test('certificate priority reserve',()=>{assert.equal(assessMailBudget(n(180),now,'certificate').allowed,false);assert.equal(assessMailBudget(n(180),now,'otp').allowed,true)});
+test('rolling window',()=>assert.equal(assessMailBudget(n(200,86400000),now,'otp').allowed,true));
+test('invalid reservations fail closed',()=>assert.throws(()=>assessMailBudget([now+1],now,'otp')));
