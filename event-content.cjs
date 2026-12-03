@@ -49,3 +49,5 @@ module.exports.rounds.forEach((round,ri)=>{
  round.reactionCards=round.choices.map((choice,ci)=>({title:reactionTitles[ri][ci],mood:reactionMoods[ri][ci],image:'/assets/cat-reaction-'+reactionMoods[ri][ci]+'.webp',body:choice[2]}));
 });
 module.exports.finaleReaction={title:'Будущее — ваш выбор',mood:'celebrate',image:'/assets/cat-reaction-celebrate.webp',body:'Вы прошли четыре ситуации и увидели задачи разных направлений. Теперь переходите на профессиональные площадки. Вам к нам!'};
+
+module.exports.rounds.forEach((r,i)=>Object.assign(module.exports.scenes[r.scene],{kind:"interactive",round:i,dialogue:r.intro+"\n\n"+r.question,visual:"Интерактивный этап: Кот, ситуация, варианты голосования и последствия решения."}));
