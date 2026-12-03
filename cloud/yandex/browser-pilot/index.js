@@ -30,7 +30,15 @@ function validateProfile(input){
  if(output.year&&!/^\d{4}$/.test(output.year))return null;
  return output;
 }
-const coreHandler=async(event,context)=>{
+function normalizeEmail(value){
+ if(typeof value!=='string')return '';
+ const email=value.trim().toLowerCase();
+ if(email.length>254||!/^[a-z0-9.!#$%&'*+/=?^_\x60{|}~-]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email))return '';
+ const [local,domain]=email.split('@');
+ if(local.startsWith('.')||local.endsWith('.')||local.includes('..')||domain.split('.').some(s=>!s||s.length>63||s.startsWith('-')||s.endsWith('-')))return '';
+ return email;
+}
+const coreHandler=async(event,context,browserEmail)=>{
  let driver,stage='configuration';
  try{
   const input=typeof event==='string'?JSON.parse(event):event||{};
@@ -38,7 +46,7 @@ const coreHandler=async(event,context)=>{
   const action=body.action||'health';
   if(!['health','request-code','verify-code','me','logout','profile-get','profile-save','profile-clear'].includes(action))return response(404,{ok:false,error:'unknown_action'});
   if(action==='health')return response(200,{ok:true,mode:'private-otp-pilot',enabled:process.env.PILOT_ENABLED==='true',mailEnabled:process.env.PILOT_SEND_MAIL==='true'});
-  const email=(process.env.PILOT_EMAIL||'').trim().toLowerCase(),secret=process.env.PASSPORT_SECRET||'',iam=context?.token?.access_token;
+  const email=normalizeEmail(browserEmail===undefined?process.env.PILOT_EMAIL:browserEmail),secret=process.env.PASSPORT_SECRET||'',iam=context?.token?.access_token;
   if(process.env.PILOT_ENABLED!=='true'||!iam||!process.env.YDB_ENDPOINT||!process.env.YDB_DATABASE||!/^.{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||/[\s,;<>]/.test(email)||email.length>254||!/^[a-f0-9]{64}$/i.test(secret))return response(503,{ok:false,error:'pilot_not_configured'});
   const mac=(type,v)=>createHmac('sha256',Buffer.from(secret,'hex')).update(type+'\0'+v).digest('hex');
   const emailKey=mac('pilot-email',email),eh=literal(emailKey),accountId='pilot-'+mac('account',email).slice(0,32),aid=literal(accountId);
@@ -58,10 +66,13 @@ const coreHandler=async(event,context)=>{
     // Conservative rolling 31-day budget, below the monthly free quota.
     const monthly=rows(await q('SELECT reservation_id FROM mail_reservations VIEW by_time WHERE reserved_at>CurrentUtcTimestamp()-Interval("P31D") LIMIT 1900;'));
     if(monthly.length>=1900)return failure(429,'monthly_budget');
-    // Closed pilot uses the existing global reservation caps and per-address cooldown.
+    // Each address has its own cooldown and a rolling reservation cap, without changing global quotas.
+    const kind=literal('otp-'+emailKey);
+    const recipient=rows(await q('SELECT reservation_id FROM mail_reservations VIEW by_time WHERE reserved_at>CurrentUtcTimestamp()-Interval("P1D") AND kind='+kind+' LIMIT 10;'));
+    if(recipient.length>=10)return failure(429,'recipient_budget');
     const cooldown=rows(await q('SELECT email_hmac FROM otp_challenges WHERE email_hmac='+eh+' AND sent_at>CurrentUtcTimestamp()-Interval("PT60S");'));
     if(cooldown.length)return failure(429,'retry_later');
-    await q('INSERT INTO mail_reservations (reservation_id,reserved_at,kind) VALUES ('+rid+',CurrentUtcTimestamp(),"pilot-otp"u); UPSERT INTO otp_challenges (email_hmac,challenge,code_hmac,attempts,sent_at,expires_at) VALUES ('+eh+','+ch+','+oh+',0u,CurrentUtcTimestamp(),CurrentUtcTimestamp()+Interval("PT10M"));');
+    await q('INSERT INTO mail_reservations (reservation_id,reserved_at,kind) VALUES ('+rid+',CurrentUtcTimestamp(),'+kind+'); UPSERT INTO otp_challenges (email_hmac,challenge,code_hmac,attempts,sent_at,expires_at) VALUES ('+eh+','+ch+','+oh+',0u,CurrentUtcTimestamp(),CurrentUtcTimestamp()+Interval("PT10M"));');
     return {ok:true};
    });
    if(!reserved.ok)return response(reserved.status,{ok:false,error:reserved.error});
@@ -93,37 +104,42 @@ const coreHandler=async(event,context)=>{
   const sh=literal(mac('session',body.sessionToken));
   stage='session';
   const result=await transaction(driver,async q=>{
-   const where='token_hmac='+sh+' AND account_id='+aid+' AND expires_at>CurrentUtcTimestamp()';
-   if(!rows(await q('SELECT account_id FROM account_sessions WHERE '+where+';')).length)return failure(401,'login_required');
+   const where='token_hmac='+sh+' AND expires_at>CurrentUtcTimestamp()';
+   const sessionData=await q('SELECT account_id FROM account_sessions WHERE '+where+';');
+   if(rows(sessionData).length!==1)return failure(401,'login_required');
+   const sessionAccount=TypedData.createNativeObjects(sessionData.resultSets[0])[0].account_id;
+   if(typeof sessionAccount!=='string'||!/^pilot-[a-f0-9]{32}$/.test(sessionAccount))return failure(401,'login_required');
+   const aid=literal(sessionAccount);
+   const accountId=sessionAccount;
    if(action==='logout')await q('DELETE FROM account_sessions WHERE '+where+';');
    if(action==='profile-save'){
     const profile=validateProfile(body.profile);
     if(!profile)return failure(400,'invalid_profile');
     await q('DECLARE $document AS Utf8; UPSERT INTO profiles (account_id,profile,updated_at) VALUES ('+aid+',CAST($document AS JsonDocument),CurrentUtcTimestamp());',{'$document':TypedValues.text(JSON.stringify(profile))});
-    return {ok:true,profile};
+    return {ok:true,accountId,profile};
    }
    if(action==='profile-clear'){
     await q('DELETE FROM profiles WHERE account_id='+aid+';');
-    return {ok:true,profile:validateProfile({})};
+    return {ok:true,accountId,profile:validateProfile({})};
    }
    if(action==='profile-get'){
     const data=await q('SELECT profile FROM profiles WHERE account_id='+aid+';');
-    if(!rows(data).length)return {ok:true,profile:validateProfile({})};
+    if(!rows(data).length)return {ok:true,accountId,profile:validateProfile({})};
     let raw=TypedData.createNativeObjects(data.resultSets[0])[0].profile;
     if(typeof raw==='string')raw=JSON.parse(raw);
     const profile=validateProfile(raw);
     if(!profile)throw Error('profile_decode_failed');
-    return {ok:true,profile};
+    return {ok:true,accountId,profile};
    }
-   return {ok:true};
+   return {ok:true,accountId};
   });
-  return result.ok?response(200,{ok:true,accountId,mode:action==='logout'?'logged_out':'authenticated',...(result.profile?{profile:result.profile}:{})}):response(result.status,{ok:false,error:result.error});
+  return result.ok?response(200,{ok:true,accountId:result.accountId,mode:action==='logout'?'logged_out':'authenticated',...(result.profile?{profile:result.profile}:{})}):response(result.status,{ok:false,error:result.error});
  }catch(e){return response(503,{ok:false,stage,errorType:e.name||'Error',errorCode:typeof e.code==='number'?e.code:null});}
  finally{if(driver)try{await driver.destroy()}catch{}}
 };
 
 
-const browserHtml="<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow\"><meta name=\"referrer\" content=\"no-referrer\"><title>КОД 39 · Мой паспорт</title><style nonce=\"__NONCE__\">*{box-sizing:border-box}body{margin:0;background:#171f29;color:#fff;font:16px system-ui,-apple-system,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:min(100%,440px);padding:36px 28px;background:#242d3d;border:1px solid #ffffff20;border-radius:28px;box-shadow:0 20px 70px #0005}small{color:#c4cbd7;letter-spacing:.08em}h1{font-size:38px;letter-spacing:-.05em;margin:20px 0 8px}p{line-height:1.55;color:#d4d9e3}label{display:block;margin:16px 0 5px}input,button{width:100%;font:inherit;border-radius:12px;padding:14px;border:1px solid #ffffff30;color:#fff;background:#171f29}button{margin-top:16px;background:#ca0f3e;border:0;font-weight:650;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px}a{color:#fff}textarea,select{width:100%;font:inherit;border:1px solid #ffffff30;color:#fff;background:#171f29;border-radius:12px;padding:12px}textarea{resize:vertical;min-height:90px}button.secondary{background:#ffffff12;border:1px solid #ffffff30}h2{font-size:23px;margin-top:24px}.pill{display:inline-block;background:#293e36;color:#b9f4ce;border-radius:20px;padding:8px 12px;font-size:13px}.section{border-top:1px solid #ffffff20;margin-top:24px;padding-top:12px}.muted{font-size:13px;color:#c4cbd7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}input:focus{outline:2px solid #ef6632}#code{letter-spacing:.4em;font-size:26px;text-align:center}</style></head><body><main><small>ПРЕЗИДЕНТСКАЯ АКАДЕМИЯ · КАЛИНИНГРАД</small><h1>Мой паспорт</h1><p>КОД 39 · Личный кабинет · V9</p><div id=\"view\"></div><p id=\"status\" role=\"status\" aria-live=\"polite\"></p><a href=\"https://kod-39.ru/public/\">Вернуться на сайт</a></main><script nonce=\"__NONCE__\">(()=>{'use strict';const view=document.querySelector('#view'),status=document.querySelector('#status');let key='',email='',challenge='',challengeProof='';const msg=t=>status.textContent=t;async function api(action,data={}){const res=await fetch('/api',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data})});const j=await res.json();if(!res.ok){const messages={login_required:'Войди в кабинет.',invalid_or_expired:'Код неверный или истёк.',retry_later:'Повтори через минуту.',pilot_daily_budget:'Дневной лимит теста исчерпан.',daily_budget:'Дневной лимит исчерпан.',monthly_budget:'Лимит отправки исчерпан.',pilot_access_denied:'Доступ к тесту закрыт.',challenge_required:'Начни вход заново и запроси новый код.',mail_disabled:'Отправка пока отключена.',invalid_profile:'Проверь длину полей и год поступления.'};throw Error(messages[j.error]||'Запрос не выполнен. Повтори позже.')}return j}function login(){view.innerHTML='<form><label for=\"email\">Электронная почта</label><input id=\"email\" type=\"email\" maxlength=\"254\" autocomplete=\"email\" required><label for=\"key\">Ключ закрытого теста</label><input id=\"key\" type=\"password\" maxlength=\"64\" autocomplete=\"off\" required><button>Получить код</button></form>';view.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;email=view.querySelector('#email').value;key=view.querySelector('#key').value;try{const r=await api('request-code',{email,pilotKey:key});challenge=r.challenge;challengeProof=r.challengeProof;key=email='';verify();msg('Код отправлен. Действует 10 минут.')}catch(err){msg(err.message);b.disabled=false}}}function verify(){view.innerHTML='<form><label for=\"code\">Шесть цифр из письма</label><input id=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{6}\" maxlength=\"6\" required><button>Войти</button></form><button id=\"back\" type=\"button\">Назад</button>';view.querySelector('#back').onclick=()=>{key=email=challenge=challengeProof='';msg('');login()};view.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await api('verify-code',{challenge,challengeProof,code:view.querySelector('#code').value});key=email=challenge=challengeProof='';try{await account();msg('Вход выполнен.')}catch(err){login();msg('Код принят, но браузер не сохранил сессию. Сообщи об этой ошибке.')}}catch(err){msg(err.message);b.disabled=false}}}async function account(){await api('me');view.innerHTML='<span class=\"pill\">Вход выполнен</span><h2>Мой профиль</h2><p class=\"muted\">Закрытая версия. Заполняй только свои данные. Все поля необязательны. Не указывай чувствительную информацию.</p><form id=\"profile\"><label for=\"p-name\">Имя или псевдоним</label><input id=\"p-name\" maxlength=\"60\" autocomplete=\"given-name\"><div class=\"grid\"><div><label for=\"p-role\">Категория</label><select id=\"p-role\"><option value=\"\">Не выбрано</option><option>Школьник</option><option>Студент колледжа</option><option>Родитель</option><option>Другое</option></select></div><div><label for=\"p-year\">Год поступления</label><input id=\"p-year\" maxlength=\"4\" inputmode=\"numeric\" pattern=\"[0-9]{4}\"></div></div><label for=\"p-region\">Город или регион</label><input id=\"p-region\" maxlength=\"80\"><label for=\"p-notes\">Личные заметки</label><textarea id=\"p-notes\" maxlength=\"500\"></textarea><button type=\"submit\">Сохранить профиль</button></form><button class=\"secondary\" id=\"clear\">Очистить профиль</button><section class=\"section\"><h2>Моя миссия</h2><p>Привязка результатов игры пока не подключена.</p><a href=\"https://game.kod-39.ru/play\">Перейти к игре</a></section><section class=\"section\"><h2>Сертификат участника</h2><p>Выдача сертификатов пока не подключена.</p></section><section class=\"section\"><h2>Абитуриенты ВКонтакте</h2><a href=\"https://vk.ru/abiturientzf\">Открыть сообщество</a></section><button class=\"secondary\" id=\"logout\">Выйти</button>';\n const fields=['name','role','year','region','notes'],form=view.querySelector('#profile'),save=form.querySelector('button'),clear=view.querySelector('#clear');\n save.disabled=true;clear.disabled=true;\n const apply=p=>fields.forEach(k=>{view.querySelector('#p-'+k).value=p[k]||''});\n view.querySelector('#logout').onclick=async()=>{try{await api('logout');login();msg('Вы вышли из кабинета.')}catch(e){msg(e.message)}};\n try{const r=await api('profile-get');apply(r.profile);save.disabled=false;clear.disabled=false}catch(e){msg('Профиль не загружен: '+e.message);return}\n form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const profile=Object.fromEntries(fields.map(k=>[k,view.querySelector('#p-'+k).value]));const r=await api('profile-save',{profile});apply(r.profile);msg('Профиль сохранён в базе данных.')}catch(e){msg(e.message)}finally{save.disabled=false}};\n clear.onclick=async()=>{if(!confirm('Удалить данные профиля? Аккаунт останется.'))return;clear.disabled=true;try{const r=await api('profile-clear');apply(r.profile);msg('Профиль очищен.')}catch(e){msg(e.message)}finally{clear.disabled=false}};\n}account().catch(()=>login())})();</script></body></html>";
+const browserHtml="<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow\"><meta name=\"referrer\" content=\"no-referrer\"><title>КОД 39 · Мой паспорт</title><style nonce=\"__NONCE__\">*{box-sizing:border-box}body{margin:0;background:#171f29;color:#fff;font:16px system-ui,-apple-system,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:min(100%,440px);padding:36px 28px;background:#242d3d;border:1px solid #ffffff20;border-radius:28px;box-shadow:0 20px 70px #0005}small{color:#c4cbd7;letter-spacing:.08em}h1{font-size:38px;letter-spacing:-.05em;margin:20px 0 8px}p{line-height:1.55;color:#d4d9e3}label{display:block;margin:16px 0 5px}input,button{width:100%;font:inherit;border-radius:12px;padding:14px;border:1px solid #ffffff30;color:#fff;background:#171f29}button{margin-top:16px;background:#ca0f3e;border:0;font-weight:650;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px}a{color:#fff}textarea,select{width:100%;font:inherit;border:1px solid #ffffff30;color:#fff;background:#171f29;border-radius:12px;padding:12px}textarea{resize:vertical;min-height:90px}button.secondary{background:#ffffff12;border:1px solid #ffffff30}h2{font-size:23px;margin-top:24px}.pill{display:inline-block;background:#293e36;color:#b9f4ce;border-radius:20px;padding:8px 12px;font-size:13px}.section{border-top:1px solid #ffffff20;margin-top:24px;padding-top:12px}.muted{font-size:13px;color:#c4cbd7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}input:focus{outline:2px solid #ef6632}#code{letter-spacing:.4em;font-size:26px;text-align:center}</style></head><body><main><small>ПРЕЗИДЕНТСКАЯ АКАДЕМИЯ · КАЛИНИНГРАД</small><h1>Мой паспорт</h1><p>КОД 39 · Личный кабинет · V10</p><div id=\"view\"></div><p id=\"status\" role=\"status\" aria-live=\"polite\"></p><a href=\"https://kod-39.ru/public/\">Вернуться на сайт</a></main><script nonce=\"__NONCE__\">(()=>{'use strict';const view=document.querySelector('#view'),status=document.querySelector('#status');let key='',email='',challenge='',challengeProof='';const msg=t=>status.textContent=t;async function api(action,data={}){const res=await fetch('/api',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data})});const j=await res.json();if(!res.ok){const messages={login_required:'Войди в кабинет.',invalid_or_expired:'Код неверный или истёк.',retry_later:'Повтори через минуту.',pilot_daily_budget:'Дневной лимит теста исчерпан.',daily_budget:'Дневной лимит исчерпан.',recipient_budget:'Лимит отправки на этот адрес исчерпан.',monthly_budget:'Лимит отправки исчерпан.',pilot_access_denied:'Доступ к тесту закрыт.',challenge_required:'Начни вход заново и запроси новый код.',mail_disabled:'Отправка пока отключена.',invalid_profile:'Проверь длину полей и год поступления.'};throw Error(messages[j.error]||'Запрос не выполнен. Повтори позже.')}return j}function login(){view.innerHTML='<form><label for=\"email\">Электронная почта</label><input id=\"email\" type=\"email\" maxlength=\"254\" autocomplete=\"email\" required><label for=\"key\">Ключ закрытого теста</label><input id=\"key\" type=\"password\" maxlength=\"64\" autocomplete=\"off\" required><button>Получить код</button></form>';view.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;email=view.querySelector('#email').value;key=view.querySelector('#key').value;try{const r=await api('request-code',{email,pilotKey:key});challenge=r.challenge;challengeProof=r.challengeProof;key='';verify();msg('Код отправлен. Действует 10 минут.')}catch(err){msg(err.message);b.disabled=false}}}function verify(){view.innerHTML='<form><label for=\"code\">Шесть цифр из письма</label><input id=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{6}\" maxlength=\"6\" required><button>Войти</button></form><button id=\"back\" type=\"button\">Назад</button>';view.querySelector('#back').onclick=()=>{key=email=challenge=challengeProof='';msg('');login()};view.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await api('verify-code',{email,challenge,challengeProof,code:view.querySelector('#code').value});key=email=challenge=challengeProof='';try{await account();msg('Вход выполнен.')}catch(err){login();msg('Код принят, но браузер не сохранил сессию. Сообщи об этой ошибке.')}}catch(err){msg(err.message);b.disabled=false}}}async function account(){await api('me');view.innerHTML='<span class=\"pill\">Вход выполнен</span><h2>Мой профиль</h2><p class=\"muted\">Закрытая версия для проверки разных аккаунтов. Заполняй только свои данные. Все поля необязательны. Не указывай чувствительную информацию.</p><form id=\"profile\"><label for=\"p-name\">Имя или псевдоним</label><input id=\"p-name\" maxlength=\"60\" autocomplete=\"given-name\"><div class=\"grid\"><div><label for=\"p-role\">Категория</label><select id=\"p-role\"><option value=\"\">Не выбрано</option><option>Школьник</option><option>Студент колледжа</option><option>Родитель</option><option>Другое</option></select></div><div><label for=\"p-year\">Год поступления</label><input id=\"p-year\" maxlength=\"4\" inputmode=\"numeric\" pattern=\"[0-9]{4}\"></div></div><label for=\"p-region\">Город или регион</label><input id=\"p-region\" maxlength=\"80\"><label for=\"p-notes\">Личные заметки</label><textarea id=\"p-notes\" maxlength=\"500\"></textarea><button type=\"submit\">Сохранить профиль</button></form><button class=\"secondary\" id=\"clear\">Очистить профиль</button><section class=\"section\"><h2>Моя миссия</h2><p>Привязка результатов игры пока не подключена.</p><a href=\"https://game.kod-39.ru/play\">Перейти к игре</a></section><section class=\"section\"><h2>Сертификат участника</h2><p>Выдача сертификатов пока не подключена.</p></section><section class=\"section\"><h2>Абитуриенты ВКонтакте</h2><a href=\"https://vk.ru/abiturientzf\">Открыть сообщество</a></section><button class=\"secondary\" id=\"logout\">Выйти</button>';\n const fields=['name','role','year','region','notes'],form=view.querySelector('#profile'),save=form.querySelector('button'),clear=view.querySelector('#clear');\n save.disabled=true;clear.disabled=true;\n const apply=p=>fields.forEach(k=>{view.querySelector('#p-'+k).value=p[k]||''});\n view.querySelector('#logout').onclick=async()=>{try{await api('logout');login();msg('Вы вышли из кабинета.')}catch(e){msg(e.message)}};\n try{const r=await api('profile-get');apply(r.profile);save.disabled=false;clear.disabled=false}catch(e){msg('Профиль не загружен: '+e.message);return}\n form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const profile=Object.fromEntries(fields.map(k=>[k,view.querySelector('#p-'+k).value]));const r=await api('profile-save',{profile});apply(r.profile);msg('Профиль сохранён в базе данных.')}catch(e){msg(e.message)}finally{save.disabled=false}};\n clear.onclick=async()=>{if(!confirm('Удалить данные профиля? Аккаунт останется.'))return;clear.disabled=true;try{const r=await api('profile-clear');apply(r.profile);msg('Профиль очищен.')}catch(e){msg(e.message)}finally{clear.disabled=false}};\n}account().catch(()=>login())})();</script></body></html>";
 const cookieName='__Host-kod39-pilot';
 const cookieAttrs='; Path=/; Secure; HttpOnly; SameSite=Strict';
 const browserHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'};
@@ -165,21 +181,24 @@ module.exports.handler=async(event,context)=>{
  if(!body||typeof body!=='object'||Array.isArray(body))return fail(400,'invalid_body');
  const action=body.action;
  if(!['request-code','verify-code','me','logout','profile-get','profile-save','profile-clear'].includes(action))return fail(404,'unknown_action');
- const signChallenge=challenge=>createHmac('sha256',Buffer.from(pilotKey,'hex')).update('kod39-browser-v2\0'+(process.env.PILOT_EMAIL||'').trim().toLowerCase()+'\0'+challenge).digest('hex');
+ const email=normalizeEmail(body.email);
+ const secret=process.env.PASSPORT_SECRET||'';
+ if(!/^[a-f0-9]{64}$/i.test(secret))return fail(503,'browser_not_configured');
+ const signChallenge=(email,challenge)=>createHmac('sha256',Buffer.from(secret,'hex')).update('kod39-browser-v10\0'+email+'\0'+challenge).digest('hex');
  if(action==='request-code'){
-  if(!same(body.pilotKey,pilotKey)||typeof body.email!=='string'||body.email.trim().toLowerCase()!==(process.env.PILOT_EMAIL||'').trim().toLowerCase())return fail(403,'pilot_access_denied');
+  if(!same(body.pilotKey,pilotKey)||!email)return fail(403,'pilot_access_denied');
  }
  if(action==='verify-code'){
-  if(typeof body.challenge!=='string'||!/^[a-f0-9]{64}$/.test(body.challenge)||typeof body.challengeProof!=='string'||!/^[a-f0-9]{64}$/.test(body.challengeProof)||!same(body.challengeProof,signChallenge(body.challenge)))return fail(403,'challenge_required');
+  if(!email||typeof body.challenge!=='string'||!/^[a-f0-9]{64}$/.test(body.challenge)||typeof body.challengeProof!=='string'||!/^[a-f0-9]{64}$/.test(body.challengeProof)||!same(body.challengeProof,signChallenge(email,body.challenge)))return fail(403,'challenge_required');
  }
  const sessionToken=sessionCookie(event);
  if(['me','logout','profile-get','profile-save','profile-clear'].includes(action)&&!sessionToken)return fail(401,'login_required');
- const result=await coreHandler({action,confirmSend:true,challenge:body.challenge,code:body.code,sessionToken,profile:body.profile},context);
+ const result=await coreHandler({action,confirmSend:true,challenge:body.challenge,code:body.code,sessionToken,profile:body.profile},context,['request-code','verify-code'].includes(action)?email:undefined);
  result.headers={...result.headers,...browserHeaders};
  if(action==='request-code'&&result.statusCode===200){
   const payload=JSON.parse(result.body);
   if(!/^[a-f0-9]{64}$/.test(payload.challenge||''))return fail(503,'challenge_failed');
-  payload.challengeProof=signChallenge(payload.challenge);
+  payload.challengeProof=signChallenge(email,payload.challenge);
   result.body=JSON.stringify(payload);
  }
  if(action==='verify-code'&&result.statusCode===200){
