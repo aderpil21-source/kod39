@@ -97,10 +97,10 @@ const browserHtml="<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\
 const cookieName='__Host-kod39-pilot';
 const cookieAttrs='; Path=/; Secure; HttpOnly; SameSite=Strict';
 const browserHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'};
-function sessionCookie(e){
- const candidates=(Array.isArray(e.cookies)?e.cookies:[]).flatMap(x=>String(x).split(';')).map(s=>s.trim()).filter(s=>s.startsWith(cookieName+'='));
+function sessionCookie(e,name=cookieName){
+ const candidates=(Array.isArray(e.cookies)?e.cookies:[]).flatMap(x=>String(x).split(';')).map(s=>s.trim()).filter(s=>s.startsWith(name+'='));
  if(candidates.length!==1)return '';
- const token=candidates[0].slice(cookieName.length+1);
+ const token=candidates[0].slice(name.length+1);
  return /^[a-f0-9]{64}$/.test(token)?token:'';
 }
 function fail(status,error){return response(status,{ok:false,error})}
@@ -115,6 +115,20 @@ module.exports.handler=async(event,context)=>{
  if(!/^https:\/\/[a-z0-9.-]+$/.test(expected)||!/^[a-f0-9]{64}$/.test(pilotKey))return fail(503,'browser_not_configured');
  const method=event.requestContext.http?.method,path=event.rawPath;
  if(method==='GET'&&path==='/'){
+  // Disposable diagnostic only: never a real session; no DB or email calls.
+  const probe=new URLSearchParams(event.rawQueryString||'').get('cookie-test');
+  const probeName='__Host-kod39-cookie-probe';
+  if(probe==='start'){
+   const r=response(200,{ok:true,version:'cookie-probe-v4',step:'open-check',mailSent:false,databaseUsed:false});
+   r.cookies=[probeName+'='+random()+cookieAttrs+'; Max-Age=300'];
+   return r;
+  }
+  if(probe==='check'){
+   const received=Boolean(sessionCookie(event,probeName));
+   const r=response(200,{ok:received,version:'cookie-probe-v4',cookieReceived:received,mailSent:false,databaseUsed:false});
+   r.cookies=[probeName+'='+cookieAttrs+'; Max-Age=0'];
+   return r;
+  }
   const nonce=randomBytes(18).toString('base64');
   return {statusCode:200,headers:{...browserHeaders,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"},body:browserHtml.replaceAll('__NONCE__',nonce)};
  }
