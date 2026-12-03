@@ -23,7 +23,7 @@ function passportBridge(db,req,res,route,env){
  const target='https://d5dhp61nsm0rc7dmlvc6.wnq2w1o5.apigw.yandexcloud.net';
  const enabled=/^[a-f0-9]{64}$/i.test(key)&&env.PASSPORT_BROWSER_ORIGIN===target;
  if(route==='/passport-account-capture.js'&&req.method==='GET'&&enabled){
-  const js=`'use strict';(()=>{const role=location.pathname.split('/').pop().replace(/\\.html$/,'');if(!['admin','play'].includes(role))return;const a=document.createElement('a');a.textContent=role==='admin'?'Пульт паспортов и сертификатов':'Мой паспорт и сертификат';a.href=role==='admin'?${JSON.stringify(target+'/?operator=1')}:'/passport-link';a.className='passport-entry';a.rel='noopener';if(role==='admin')a.target='_blank';const header=document.querySelector('header');if(header){header.classList.add('with-passport');header.append(a)}})();`;
+  const js="'use strict';(()=>{if(!['/play','/play.html'].includes(location.pathname))return;let shown='';function update(){const state=window.Kod39NotesBridge?.context().state;if(!state||state.phase!=='FINISHED'){document.querySelector('#kod39-certificate-cta')?.remove();shown='';return}if(shown===state.session&&document.querySelector('#kod39-certificate-cta'))return;shown=state.session;const section=document.createElement('section');section.id='kod39-certificate-cta';section.className='card';const h=document.createElement('h2');h.textContent='ПОЛУЧИ СВОЙ ПЕРВЫЙ ДОКУМЕНТ ОТ ПРЕЗИДЕНТСКОЙ АКАДЕМИИ';const p=document.createElement('p');p.textContent='Подтверди участие в цифровом паспорте и получи именной сертификат.';const a=document.createElement('a');a.textContent='Получить сертификат';a.href='/passport-link';a.className='passport-entry';section.append(h,p,a);document.querySelector('main')?.append(section)}window.addEventListener('kod39-render',update);update()})();";
   res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(js);return true;
  }
  if(!['/passport-link','/passport-status'].includes(route))return false;
@@ -40,7 +40,7 @@ function passportBridge(db,req,res,route,env){
  const state=JSON.parse(row.state),finished=state.phase==='FINISHED'&&Array.isArray(state.history)&&state.history.some(x=>Number.isInteger(x.round)&&x.round>=0&&x.round<=3);
  if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(state.session||''))return fail(409,'Сессия не найдена.');
  if(route==='/passport-status'){
-  res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({eventId:state.session,finished}));return true;
+  res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({eventId:state.session,finished,finishedAt:finished?Number(state.mediaUpdatedAt)||0:0}));return true;
  }
  const voter=req.headers.cookie?.match(/(?:^|;\s*)kod39=([a-f0-9-]{36})(?:;|$)/)?.[1];
  if(!voter)return fail(409,'Сначала проголосуйте в игре на этом устройстве.');
@@ -61,12 +61,12 @@ async function passportAuto(){
  const row=db.prepare('SELECT state FROM event_state WHERE id=1').get();
  if(!row)return;
  const s=JSON.parse(row.state);
- if(s.phase!=='FINISHED'||!Array.isArray(s.history)||!s.history.some(x=>Number.isInteger(x.round)&&x.round>=0&&x.round<=3))return;
+ const finished=s.phase==='FINISHED'&&Array.isArray(s.history)&&s.history.some(x=>Number.isInteger(x.round)&&x.round>=0&&x.round<=3)&&Number(s.mediaUpdatedAt)>=Date.parse('2026-12-06T10:00:00Z');
  if(Date.now()<Date.parse('2026-12-06T10:00:00Z'))return;
  passportBusy=true;passportNext=Date.now()+60000;
  try{
-  const r=await fetch(origin+'/api',{method:'POST',redirect:'error',signal:AbortSignal.timeout(25000),headers:{'Content-Type':'application/json','X-Kod39-Bridge-Key':key},body:JSON.stringify({action:'bridge-finish',eventId:s.session})});
-  if(r.ok){const v=await r.json();if(v.releaseOpen&&!v.processed)passportNext=Date.now()+180000;if(!v.releaseOpen)passportNext=Date.now()+60000}
+  const r=await fetch(origin+'/api',{method:'POST',redirect:'error',signal:AbortSignal.timeout(25000),headers:{'Content-Type':'application/json','X-Kod39-Bridge-Key':key},body:JSON.stringify({action:finished?'bridge-finish':'bridge-drain',eventId:s.session})});
+  if(r.ok){const v=await r.json();if(!v.processed)passportNext=Date.now()+180000}
  }catch{}finally{passportBusy=false}
 }
 const passportTimer=setInterval(()=>passportAuto().catch(()=>{}),5000);passportTimer.unref();
