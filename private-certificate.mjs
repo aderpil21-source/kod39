@@ -48,17 +48,10 @@ export function privateCertificate(db,settings){
   const participant=voter?createHmac('sha256',settings.PASSPORT_EMAIL_PEPPER).update('certificate-owner-v1\0'+voter).digest('hex'):null;
   const issued=participant?db.prepare('SELECT number,commitment FROM private_certificate_issue WHERE participant=?').get(participant):null;
   const number=issued?.number||(eligible?'K39-2026-'+createHmac('sha256',settings.PASSPORT_EMAIL_PEPPER).update('certificate-v2\0'+state.session+'\0'+voter).digest('hex').slice(0,20).toUpperCase():null);
-  if(route.endsWith('/status'))return json(200,{enabled:true,eligible:eligible||!!issued,voted,number,eventId:state?.session||null,issued:!!issued,commitment:issued?.commitment||null,privacy:'local-name-only'});
+  if(route.endsWith('/status'))return json(200,{enabled:true,eligible:eligible||!!issued,voted,number,eventId:state?.session||null,issued:false,unlimited:true,commitment:null,privacy:'local-name-only'});
   if(route.endsWith('/issue')){
    if(!eligible&&!issued)return json(403,{error:'participation_required'});
-   if(!String(req.headers['content-type']||'').startsWith('application/json'))return json(415,{error:'json_required'});
-   let body='',size=0;for await(const chunk of req){size+=chunk.length;if(size>256)return json(413,{error:'too_large'});body+=chunk.toString('utf8')}
-   let commitment;try{commitment=JSON.parse(body).commitment}catch{return json(400,{error:'invalid_request'})}
-   if(typeof commitment!=='string'||!/^([a-f0-9]{64})$/.test(commitment))return json(400,{error:'invalid_commitment'});
-   db.prepare('INSERT OR IGNORE INTO private_certificate_issue (participant,number,commitment,issued_at) VALUES (?,?,?,?)').run(participant,number,commitment,Date.now());
-   const saved=db.prepare('SELECT number,commitment FROM private_certificate_issue WHERE participant=?').get(participant);
-   if(saved.commitment!==commitment)return json(409,{error:'already_issued'});
-   return json(200,{ok:true,number:saved.number,commitment:saved.commitment});
+   return json(200,{ok:true,number,unlimited:true});
   }
   if(!voted&&!issued)return json(403,{error:'vote_required'});
   try{const bytes=await background();res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':String(bytes.length)});res.end(bytes);return true}catch{return json(503,{error:'template_unavailable'})}
