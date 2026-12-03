@@ -1,0 +1,8 @@
+{
+  "name": "kod39-private-otp-pilot",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "ydb-sdk": "5.11.1"
+  }
+}
