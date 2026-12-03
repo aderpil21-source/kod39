@@ -4,3 +4,5 @@
 .passport-page input:not([type=checkbox]){width:100%;display:block;background:#101722;color:white;border:1px solid #ffffff40;border-radius:12px;padding:12px;font:inherit;margin:8px 0 16px}.passport-page button:disabled{opacity:.5;cursor:default}
 
 .pass-vk{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;text-decoration:none;max-width:180px}.pass-vk strong{font-size:14px;line-height:1.3}.pass-vk small{font-size:12px}.pass-vk .pass-qr{display:block}.pass-vk:focus-visible{outline:2px solid #ef6632;outline-offset:5px;border-radius:8px}
+
+[hidden]{display:none!important}.passport-page #passport-root{width:min(100%,760px)}.passport-page #local-certificate form label{display:block;margin:12px 0 6px}.passport-page #local-certificate input{width:100%;min-width:0}.passport-page .pass-header img{width:min(310px,62vw)}.passport-page #certificate-download{margin-top:12px}.passport-page #certificate-person{font-size:21px;font-weight:650;overflow-wrap:anywhere}
