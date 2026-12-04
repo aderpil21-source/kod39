@@ -1,6 +1,6 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
-COPY package.json build.cjs server.mjs qr.mjs event-content.cjs official-scenes.cjs ./
+COPY package.json build.cjs screen-audio.mjs server.mjs qr.mjs event-content.cjs official-scenes.cjs ./
 COPY cloud ./cloud
 COPY dist ./dist
 COPY public ./public

@@ -5,7 +5,13 @@ async function start(){proc=spawn(process.execPath,['server.mjs'],{env:{...proce
 const call=async(route,data,cookie,admin=false)=>{const r=await fetch(origin+route,{method:data?'POST':'GET',headers:{...(data?{'content-type':'application/json',origin}:{}),...(cookie?{cookie}:{}),...(admin?{'x-admin-password-encoded':encodeURIComponent(password)}:{})},...(data?{body:JSON.stringify(data)}:{})});const body=await r.json();return{status:r.status,body,cookie:r.headers.get('set-cookie')?.split(';')[0]}};
 const cmd=(action,more={})=>call('/api/admin',{action,...more},undefined,true);
 try{
- await start();for(const route of ['/','/portal.js','/catalog.json','/play','/admin','/screen','/assets/logo-brandbook.svg','/event/join-qr.svg'])assert.equal((await fetch(origin+route)).status,200,route);
+ await start();
+ const screenLease=(id,action,site=origin)=>fetch(origin+'/api/screen-audio',{method:'POST',headers:{origin:site,'content-type':'application/json'},body:JSON.stringify({id,action})});
+ const screens=Array.from({length:20},(_,i)=>'12345678-1234-1234-1234-'+String(i).padStart(12,'0'));
+ const claims=await Promise.all(screens.map(async id=>({id,...await(await screenLease(id,'claim')).json()})));assert.equal(claims.filter(x=>x.granted).length,1);const owner=claims.find(x=>x.granted).id,other=screens.find(id=>id!==owner);
+ assert.equal((await(await screenLease(owner,'renew')).json()).granted,true);await screenLease(other,'release');assert.equal((await(await screenLease(other,'claim')).json()).granted,false);assert.equal((await screenLease(owner,'release','https://foreign.invalid')).status,403);await screenLease(owner,'release');assert.equal((await(await screenLease(other,'claim')).json()).granted,true);await screenLease(other,'release');
+ console.log('PASS: one sound owner across simultaneous screens; renewal; foreign release denied; safe ownership transfer.');
+ for(const route of ['/','/portal.js','/catalog.json','/play','/admin','/screen','/assets/logo-brandbook.svg','/event/join-qr.svg'])assert.equal((await fetch(origin+route)).status,200,route);
  for(const site of ['https://kod-39.ru','https://www.kod-39.ru','https://aderpil21-source.github.io']){const health=await fetch(origin+'/health',{headers:{origin:site}});assert.equal(health.status,200);assert.equal(health.headers.get('access-control-allow-origin'),site);assert.equal((await health.json()).ok,true)}const foreignHealth=await fetch(origin+'/health',{headers:{origin:'https://other.invalid'}});assert.equal(foreignHealth.headers.get('access-control-allow-origin'),null);
  const alias=await fetch('http://localhost:'+port+'/api/admin',{method:'POST',headers:{origin:'http://localhost:'+port,'content-type':'application/json','x-admin-password-encoded':encodeURIComponent(password)},body:JSON.stringify({action:'__check'})});assert.equal(alias.status,200);
  assert.equal((await call('/api/admin',{action:'ready'})).status,401);await cmd('ready');let state=(await cmd('open')).body;

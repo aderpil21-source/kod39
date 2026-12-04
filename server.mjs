@@ -1,3 +1,4 @@
+import {screenAudio} from './screen-audio.mjs';
 import {privateCertificate} from './private-certificate.mjs';import {passportRuntime} from './passport-runtime.mjs';import {passportService} from './passport-service.mjs';import {gzipSync} from 'node:zlib';import {createRequire} from 'node:module';
 import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {DatabaseSync} from 'node:sqlite';import {Readable,Transform} from 'node:stream';import {pipeline} from 'node:stream/promises';import {randomUUID,createHmac,timingSafeEqual} from 'node:crypto';import engine from './build/engine.mjs';import {qrSVG} from './qr.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url)),publicRoot=path.resolve(root,'public');
@@ -71,15 +72,17 @@ async function passportAuto(){
  }catch{}finally{passportBusy=false}
 }
 const passportTimer=setInterval(()=>passportAuto().catch(()=>{}),5000);passportTimer.unref();
+const handleScreenAudio=screenAudio(db);
 const server=http.createServer(async(req,res)=>{try{
  const origin=(publicURL?new URL(publicURL).protocol:'http:')+'//'+req.headers.host,url=new URL(req.url,origin),route=url.pathname;
  res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','same-origin');
+ if(await handleScreenAudio(req,res,route))return;
  if(await handlePrivateCertificate(req,res,route))return;
  if(['/passport.html','/passport-account.html','/passport-link'].includes(route)&&['GET','HEAD'].includes(req.method)){res.writeHead(302,{Location:'/passport-local.html','Cache-Control':'no-store'});res.end();return;}
  if(route!=='/passport-account-capture.js'&&passportBridge(db,req,res,route,process.env))return;
  if(await handlePassport(req,res,route))return;
  if(route==='/api/content'&&req.method==='GET'){res.setHeader('content-type','application/json; charset=utf-8');res.setHeader('cache-control','public,max-age=300');const gzip=/\bgzip\b/.test(req.headers['accept-encoding']||'');if(gzip)res.setHeader('content-encoding','gzip');res.setHeader('vary','Accept-Encoding');return res.end(gzip?catalogGzip:catalogBody)}
- if(route==='/health'){const allowedOrigins=['https://kod-39.ru','https://www.kod-39.ru','https://aderpil21-source.github.io'];if(allowedOrigins.includes(req.headers.origin))res.setHeader('access-control-allow-origin',req.headers.origin);res.setHeader('vary','Origin');res.setHeader('cache-control','no-store');res.setHeader('content-type','application/json');return res.end(JSON.stringify({ok:true,storage:'sqlite',version:'33',privateCertificates:true,certificateAssetsReady:['certificate-artwork.json','Montserrat-Regular.ttf','Montserrat-Bold.ttf'].every(n=>fs.existsSync(path.join(passportSettings.PASSPORT_CERTIFICATE_ASSET_DIR,n))),passportBridge:/^[a-f0-9]{64}$/i.test(process.env.PASSPORT_BRIDGE_KEY||'')&&process.env.PASSPORT_BROWSER_ORIGIN==='https://d5dhp61nsm0rc7dmlvc6.wnq2w1o5.apigw.yandexcloud.net'}))}
+ if(route==='/health'){const allowedOrigins=['https://kod-39.ru','https://www.kod-39.ru','https://aderpil21-source.github.io'];if(allowedOrigins.includes(req.headers.origin))res.setHeader('access-control-allow-origin',req.headers.origin);res.setHeader('vary','Origin');res.setHeader('cache-control','no-store');res.setHeader('content-type','application/json');return res.end(JSON.stringify({ok:true,storage:'sqlite',version:'36',privateCertificates:true,certificateAssetsReady:['certificate-artwork.json','Montserrat-Regular.ttf','Montserrat-Bold.ttf'].every(n=>fs.existsSync(path.join(passportSettings.PASSPORT_CERTIFICATE_ASSET_DIR,n))),passportBridge:/^[a-f0-9]{64}$/i.test(process.env.PASSPORT_BRIDGE_KEY||'')&&process.env.PASSPORT_BROWSER_ORIGIN==='https://d5dhp61nsm0rc7dmlvc6.wnq2w1o5.apigw.yandexcloud.net'}))}
  if(route==='/event/join-qr.svg'){if(!publicURL){res.writeHead(503);return res.end('QR is available after PUBLIC_URL is set.')}res.setHeader('content-type','image/svg+xml');res.setHeader('cache-control','no-store');return res.end(qrSVG(origin+'/play'))}
  if(route.startsWith('/api/')||route.startsWith('/media/')){
   if(route.startsWith('/api/')&&Number(req.headers['content-length']||0)>4096){res.writeHead(413);return res.end('Request too large')}
