@@ -5,6 +5,6 @@ const start=app.indexOf('<label for="join-url">'),end=app.indexOf('<p>MP4 на �
 app=app.replace(' / 10</p>',' / ${C.scenes.length}</p>');
 app=app.replace("img.src='/event/join-qr.png?v='+S.session","img.src='/event/join-qr.svg?v='+S.session");
 fs.writeFileSync('public/event/app.js',app);
-const html=fs.readFileSync('public/event/index.html','utf8');for(const role of ['play','screen','admin'])fs.writeFileSync('public/'+role+'.html',html);
+const html=fs.readFileSync('public/event/index.html','utf8');for(const role of ['play','admin'])fs.writeFileSync('public/'+role+'.html',html);
 fs.writeFileSync('public/catalog-embedded.js','window.KOD39_CATALOG='+fs.readFileSync('public/catalog.json','utf8')+';');
 console.log('Built site, 23-program catalogue and live event engine.');
