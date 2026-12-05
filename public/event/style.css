@@ -75,3 +75,5 @@ header.with-passport{flex-wrap:wrap;row-gap:6px}header .passport-entry{font-size
 @media(prefers-reduced-motion:reduce){.screen .choices,.screen .bar span{animation:none!important}}
 
 .screen:not([data-phase=SCAN]):not([data-phase=MEDIA]):not([data-welcome=true]) #show-logo{top:auto;bottom:1.5vh;right:4vw;width:13vw;height:6vh;object-position:right bottom;opacity:.85}
+
+.game-rules{padding:.5em .8em;border-left:4px solid #ef6632;background:#29345b;color:#fff;line-height:1.22}.screen .game-rules{font-size:clamp(20px,3.2vh,46px);margin-bottom:.8vh}.screen .game-rules~.eyebrow{margin:.5vh 0}
