@@ -77,3 +77,22 @@ header.with-passport{flex-wrap:wrap;row-gap:6px}header .passport-entry{font-size
 .screen:not([data-phase=SCAN]):not([data-phase=MEDIA]):not([data-welcome=true]) #show-logo{top:auto;bottom:1.5vh;right:4vw;width:13vw;height:6vh;object-position:right bottom;opacity:.85}
 
 .game-rules{padding:.5em .8em;border-left:4px solid #ef6632;background:#29345b;color:#fff;line-height:1.22}.screen .game-rules{font-size:clamp(20px,3.2vh,46px);margin-bottom:.8vh}.screen .game-rules~.eyebrow{margin:.5vh 0}
+
+/* Keep the brand, timer and scan prompt in the layout, including in presentation mode. */
+.screen[data-phase=SCAN] #show-logo { display:none }
+.screen[data-phase=SCAN] main { padding: max(80px,8vh) 5vw 3vh; gap:0 }
+.screen.show-started[data-phase=SCAN] main { padding:4vh 5vw }
+.screen[data-phase=SCAN] .scan-stage { height:100%; display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); align-items:center; gap:4vw; text-align:left }
+.scan-info { display:grid; gap:2.5vh; justify-items:start; min-width:0 }
+.scan-brand { display:block; width:min(35vw,76vh); height:20vh; object-fit:contain; object-position:left center }
+.screen .scan-stage #scan-title { font-size:min(6.6vw,9vh); line-height:1.04; letter-spacing:-.03em; margin:0; text-wrap:balance }
+.screen[data-phase=SCAN] .scan-address { font-size:min(3.2vw,4.4vh); color:#fff; margin:0; overflow-wrap:anywhere }
+.scan-countdown { margin-top:1.5vh; border-left:.35em solid #ef6632; padding-left:1.1vw }
+.screen[data-phase=SCAN] .scan-caption { color:#d5deed; font-size:min(2.8vw,3.7vh); margin:0 }
+.screen[data-phase=SCAN] .scan-timer { font-size:min(7vw,9vh); margin:.5vh 0 0; line-height:1 }
+.scan-code { margin:0; display:grid; gap:2.4vh; justify-items:center; align-content:center }
+.screen[data-phase=SCAN] .scan-code .qr { width:min(42vw,66vh); height:auto; aspect-ratio:1; display:block; margin:0; border-radius:1vh }
+.scan-code figcaption { display:flex; align-items:center; gap:.45em; font-weight:700; font-size:min(3vw,4.4vh); line-height:1.18; color:white; text-align:center }
+.scan-arrow { display:inline-block; color:#ffb49a }
+@media(prefers-reduced-motion:no-preference){.scan-arrow{animation:invite-scan 2.4s ease-in-out infinite}@keyframes invite-scan{0%,100%{transform:translateY(.12em)}50%{transform:translateY(-.14em)}}}
+@media(max-aspect-ratio:1/1){.screen[data-phase=SCAN] .scan-stage{grid-template-columns:1fr;align-content:center;gap:2vh}.scan-info{gap:1vh}.scan-brand{width:63vw;height:10vh}.screen .scan-stage #scan-title{font-size:min(8vw,6vh)}.scan-countdown{display:flex;align-items:center;gap:3vw}.screen[data-phase=SCAN] .scan-code .qr{width:min(70vw,42vh)}.scan-code figcaption{font-size:min(5vw,3.7vh)}}

@@ -90,7 +90,18 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){last=-1;c
 window.addEventListener('online',()=>{last=-1;retryVoteAt=0;clearTimeout(pollTimer);poll()});
 
 let introPending=null;
-function scanScreen(){return `<div class="scan-stage"><div><p class="eyebrow">Твоё решение меняет будущее</p><h1>Подключайся<br>к игре</h1><p>Наведи камеру телефона на QR-код</p><p class="scan-address">${esc(S.joinURL)}</p><strong class="scan-timer">02:00</strong><p class="scan-caption">На подключение — две минуты</p></div><img class="qr" id="join-qr" alt="Сканируй код для входа в игру"></div>`}
+function scanScreen(){
+ const address=S.joinURL||location.origin+'/play';
+ return `<section class="scan-stage" aria-labelledby="scan-title">
+   <div class="scan-info">
+     <img class="scan-brand" src="/assets/logo-kaliningrad.png" alt="Президентская академия · Калининград">
+     <h1 id="scan-title">Подключайся к игре</h1>
+     <p class="scan-address">${esc(address.replace(/^https?:\/\//,''))}</p>
+     <div class="scan-countdown"><p class="scan-caption">Время на подключение</p><strong class="scan-timer">02:00</strong></div>
+   </div>
+   <figure class="scan-code"><img class="qr" id="join-qr" alt="QR-код для входа в игру"><figcaption><span class="scan-arrow" aria-hidden="true">↑</span> Наведи камеру на код</figcaption></figure>
+ </section>`
+}
 function showIntroScan(){const paint=()=>{document.body.dataset.phase='SCAN';view.innerHTML=scanScreen();const img=$('#join-qr');img.src='/event/join-qr.svg';img.hidden=false};const key=[S.session,S.scene,S.round,'SCAN',false,false].join(':');if(window.SceneMotion)window.SceneMotion.render(key,paint);else paint()}
 async function introEnded(){if(!introPending){introPending={session:S.session,mediaUpdatedAt:S.mediaUpdatedAt,endedAt:Date.now()};showIntroScan()}try{const next=await request('/api/intro-ended',introPending);if(next.phase!=='MEDIA'||next.scene!==3){introPending=null;S=next;last=-1;render()}}catch{if(S.phase==='MEDIA'&&S.scene===3){showIntroScan()}}}
 setInterval(()=>{const end=S?.phase==='SCAN'?S.scanEndsAt:introPending?introPending.endedAt+120000:null;if(!end)return;const now=Date.now()+(S?.serverTime?window.Projection?.clockOffset||0:0),left=Math.max(0,Math.ceil((end-now)/1000));document.querySelectorAll('.scan-timer').forEach(t=>t.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0'));if(!left&&$('.scan-caption'))$('.scan-caption').textContent='Приготовься: сейчас начнётся игра';},250);
